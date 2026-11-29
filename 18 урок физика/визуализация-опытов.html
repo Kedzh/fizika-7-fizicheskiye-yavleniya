@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Визуализация опытов — §20 Взаимодействие тел</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap');
+:root{--bg:#0b1220;--panel:#111a2e;--panel2:#16213a;--text:#e2e8f0;--muted:#94a3b8;--primary:#3b82f6;--accent:#f97316;--green:#22c55e;--yellow:#facc15;--red:#ef4444;--border:#243352}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Nunito',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);overflow-x:hidden}
+header{padding:20px 28px 12px;border-bottom:1px solid var(--border);background:linear-gradient(135deg,#0f1b33,#0b1220)}
+header h1{font-size:clamp(1.35rem,3vw,1.9rem);font-weight:800}
+header p{color:var(--muted);margin-top:2px}
+.tabs{display:flex;gap:10px;padding:14px 28px;border-bottom:1px solid var(--border);background:#0d1628;flex-wrap:wrap}
+.tab{padding:10px 18px;border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:10px;font-family:inherit;font-weight:700;font-size:.95rem;cursor:pointer;transition:all .2s}
+.tab:hover{border-color:var(--primary);transform:translateY(-1px)}
+.tab.active{background:var(--primary);border-color:var(--primary);color:#fff}
+.layout{display:grid;grid-template-columns:1fr 360px;min-height:calc(100vh - 150px)}
+#viewport{position:relative;overflow:hidden;background:linear-gradient(180deg,#0b1220,#0f1a30)}
+#viewport canvas{display:block;width:100%;height:100%}
+#viewport .overlay{position:absolute;left:14px;bottom:12px;font-size:.8rem;color:var(--muted);background:rgba(11,18,32,.7);padding:6px 12px;border-radius:8px;border:1px solid var(--border);pointer-events:none}
+aside{background:var(--panel);border-left:1px solid var(--border);padding:18px;overflow-y:auto}
+.ctl{margin-bottom:14px}
+.ctl label{display:flex;justify-content:space-between;font-size:.9rem;color:var(--muted);margin-bottom:6px;font-weight:600}
+.ctl label b{color:var(--text)}
+select,input[type=range]{width:100%;accent-color:var(--primary)}
+select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);color:var(--text);font-family:inherit;font-weight:700}
+.ctl .chk{display:flex;align-items:center;gap:8px;font-size:.95rem;font-weight:700;color:var(--text);cursor:pointer}
+.ctl .chk input{width:18px;height:18px;accent-color:var(--primary)}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 16px}
+.btn{padding:10px 18px;border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:10px;font-family:inherit;font-weight:700;font-size:.95rem;cursor:pointer;transition:all .2s}
+.btn:hover{border-color:var(--primary);transform:translateY(-1px)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.accent{background:var(--accent);border-color:var(--accent);color:#fff}
+.readout{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.stat{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px 8px;text-align:center}
+.stat .k{display:block;font-size:.72rem;color:var(--muted);margin-bottom:4px}
+.stat .v{display:block;font-size:1rem;font-weight:800;color:var(--yellow)}
+.explain{background:var(--panel2);border-left:4px solid var(--primary);border-radius:8px;padding:14px;font-size:.9rem;line-height:1.55}
+.explain b{color:var(--yellow)}
+@media (max-width:900px){.layout{grid-template-columns:1fr;height:auto}#viewport{height:55vh;min-height:340px}aside{border-left:none;border-top:1px solid var(--border)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🧪 Визуализация опытов. §20. Взаимодействие тел</h1>
+  <p>Тележки с пластиной, выстрел и отдача, взаимодействие лодок</p>
+</header>
+<div class="tabs">
+  <button class="tab active" onclick="setMode('cart1')">🛷 Одна тележка</button>
+  <button class="tab" onclick="setMode('cart2')">🛷🛷 Две тележки</button>
+  <button class="tab" onclick="setMode('shot')">🎯 Выстрел</button>
+  <button class="tab" onclick="setMode('boats')">🚣 Лодки</button>
+</div>
+<div class="layout">
+  <div id="viewport">
+    <canvas id="cv"></canvas>
+    <div class="overlay" id="overlay">Нажми «Пережечь нить»</div>
+  </div>
+  <aside>
+    <div id="controls"></div>
+    <div class="readout">
+      <div class="stat"><span class="k" id="k1">Скорость 1</span><span class="v" id="r1">0,00 м/с</span></div>
+      <div class="stat"><span class="k" id="k2">Скорость 2</span><span class="v" id="r2">0,00 м/с</span></div>
+      <div class="stat"><span class="k">Импульс 1 (m·v)</span><span class="v" id="p1">0,00</span></div>
+      <div class="stat"><span class="k">Импульс 2 (m·v)</span><span class="v" id="p2">0,00</span></div>
+    </div>
+    <div class="explain" id="explain"></div>
+  </aside>
+</div>
+<script>
+(function(){
+  'use strict';
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  var W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+  function resize(){
+    var v = document.getElementById('viewport');
+    W = v.clientWidth; H = v.clientHeight;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+
+  // ===== мировые координаты: метры, стол 0..14 м =====
+  var VIEW_X0 = -1, VIEW_X1 = 15;
+  function toX(m){ return (m - VIEW_X0) / (VIEW_X1 - VIEW_X0) * W; }
+  function mScale(){ return W / (VIEW_X1 - VIEW_X0); }
+
+  // ===== состояние =====
+  var mode = 'cart1';
+  var st = {
+    cart1: { x: 5, v: 0, thread: true, plate: 0 },
+    cart2: { x1: 5, x2: 7, v1: 0, v2: 0, m1: 1, m2: 1, thread: true, plate: 0, released: false, second: true },
+    shot:  { gunX: 4, gunV: 0, ballX: 5.2, ballV: 0, mb: 0.2, fired: false },
+    boats: { x1: 5, x2: 7, v1: 0, v2: 0, m1: 1, m2: 1, pushed: false }
+  };
+  var J_IMP = 4; // импульс взаимодействия, кг·м/с
+
+  function fmt(x){ return x.toFixed(2).replace('.', ','); }
+  function sgn(x){ return x < 0 ? -1 : 1; }
+
+  // ===== физика =====
+  function step(dt){
+    if (mode === 'cart1'){
+      var s = st.cart1;
+      if (!s.thread){ s.plate = Math.min(1, s.plate + dt * 4); }
+      if (s.v !== 0){ s.v -= sgn(s.v) * 1.2 * dt; if (Math.abs(s.v) < 0.02) s.v = 0; }
+      s.x += s.v * dt;
+    } else if (mode === 'cart2'){
+      var s = st.cart2;
+      if (!s.thread){ s.plate = Math.min(1, s.plate + dt * 4); }
+      if (!s.released && s.plate >= 0.15 && s.thread === false && s.second){
+        s.released = true;
+        s.v1 = -J_IMP / s.m1; s.v2 = J_IMP / s.m2;
+      }
+      if (!s.released && s.plate >= 0.15 && s.thread === false && !s.second){
+        s.released = true; // взаимодействия нет — тележка остаётся
+        s.v1 = 0;
+      }
+      [1, 2].forEach(function(k){
+        var v = k === 1 ? s.v1 : s.v2;
+        if (v !== 0){ v -= sgn(v) * 0.8 * dt; if (Math.abs(v) < 0.03) v = 0; }
+        if (k === 1){ s.v1 = v; s.x1 += v * dt; } else { s.v2 = v; s.x2 += v * dt; }
+      });
+    } else if (mode === 'shot'){
+      var s = st.shot;
+      if (s.fired){
+        if (s.ballV !== 0){ s.ballV -= sgn(s.ballV) * 0.1 * dt; if (Math.abs(s.ballV) < 0.02) s.ballV = 0; }
+        if (s.gunV !== 0){ s.gunV -= sgn(s.gunV) * 0.3 * dt; if (Math.abs(s.gunV) < 0.02) s.gunV = 0; }
+        s.ballX += s.ballV * dt;
+        s.gunX += s.gunV * dt;
+      }
+    } else if (mode === 'boats'){
+      var s = st.boats;
+      if (s.pushed){
+        [1, 2].forEach(function(k){
+          var v = k === 1 ? s.v1 : s.v2;
+          if (v !== 0){ v -= sgn(v) * 0.55 * dt; if (Math.abs(v) < 0.03) v = 0; }
+          if (k === 1){ s.v1 = v; s.x1 += v * dt; } else { s.v2 = v; s.x2 += v * dt; }
+        });
+      }
+    }
+  }
+
+  // ===== рисование =====
+  function drawCart(x, y, color, mirror){
+    var s = mScale();
+    var w = 1.6 * s, h = 0.55 * s, wy = y;
+    ctx.fillStyle = color;
+    ctx.fillRect(x - w / 2, wy - h - 0.28 * s, w, h);
+    ctx.fillStyle = '#0f172a';
+    [-0.5, 0.5].forEach(function(k){
+      ctx.beginPath();
+      ctx.arc(x + k * w * 0.55, wy - 0.12 * s, 0.14 * s, 0, 7);
+      ctx.fill();
+    });
+  }
+  function drawPlate(x, y, bent, mirror){
+    var s = mScale();
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = Math.max(2, 0.07 * s);
+    ctx.beginPath();
+    if (bent < 0.5){
+      var k = 1 - bent * 2;
+      ctx.moveTo(x, y - 0.5 * s);
+      ctx.quadraticCurveTo(x + mirror * (0.45 + 0.4 * k) * s, y - 0.62 * s, x + mirror * (0.55 + 0.6 * k) * s, y - 0.42 * s);
+    } else {
+      ctx.moveTo(x, y - 0.5 * s);
+      ctx.lineTo(x + mirror * 0.8 * s, y - 0.5 * s);
+    }
+    ctx.stroke();
+  }
+  function drawThread(x1, y1, x2, y2){
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  function drawBall(x, y, r){
+    ctx.fillStyle = '#3b82f6';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  function drawBoat(x, y, color, mirror){
+    var s = mScale();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x - 1.1 * s, y);
+    ctx.lineTo(x + 1.1 * s, y);
+    ctx.lineTo(x + 0.75 * s, y + 0.38 * s);
+    ctx.lineTo(x - 0.75 * s, y + 0.38 * s);
+    ctx.closePath(); ctx.fill();
+    // человек
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath(); ctx.arc(x, y - 0.55 * s, 0.16 * s, 0, 7); ctx.fill();
+    ctx.fillRect(x - 0.12 * s, y - 0.42 * s, 0.24 * s, 0.42 * s);
+  }
+  function draw(){
+    ctx.clearRect(0, 0, W, H);
+    var s = mScale();
+    var groundY = H * 0.72;
+
+    if (mode === 'boats'){
+      // вода
+      var g = ctx.createLinearGradient(0, groundY - 10, 0, H);
+      g.addColorStop(0, '#123a5f'); g.addColorStop(1, '#0b2740');
+      ctx.fillStyle = g; ctx.fillRect(0, groundY, W, H - groundY);
+      ctx.strokeStyle = 'rgba(147,197,253,.5)'; ctx.lineWidth = 2;
+      for (var i = 0; i < 5; i++){
+        ctx.beginPath();
+        for (var x = 0; x <= W; x += 12){
+          var y = groundY + 12 + i * 22 + Math.sin((x / 60) + Date.now() / 700 + i) * 3;
+          x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+    } else {
+      // стол
+      ctx.fillStyle = '#1e2a44';
+      ctx.fillRect(0, groundY, W, H - groundY);
+      ctx.strokeStyle = '#3b4d6b'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(0, groundY); ctx.lineTo(W, groundY); ctx.stroke();
+    }
+
+    if (mode === 'cart1'){
+      var c = st.cart1;
+      drawCart(toX(c.x), groundY, '#3b82f6');
+      drawPlate(toX(c.x) + 0.8 * s, groundY, c.plate, 1);
+      if (c.thread) drawThread(toX(c.x) + 1.35 * s, groundY - 0.42 * s, toX(c.x) + 1.35 * s, groundY - 0.02 * s);
+    } else if (mode === 'cart2'){
+      var s2 = st.cart2;
+      drawCart(toX(s2.x1), groundY, '#3b82f6');
+      if (s2.second) drawCart(toX(s2.x2), groundY, '#22c55e');
+      drawPlate(toX(s2.x1) + 0.8 * s, groundY, s2.plate, 1);
+      if (s2.thread) drawThread(toX(s2.x1) + 1.35 * s, groundY - 0.42 * s, toX(s2.x1) + 1.35 * s, groundY - 0.02 * s);
+    } else if (mode === 'shot'){
+      var q = st.shot;
+      // пистолет
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(toX(q.gunX) - 0.9 * s, groundY - 0.5 * s, 1.5 * s, 0.32 * s);
+      ctx.fillRect(toX(q.gunX) - 0.35 * s, groundY - 0.82 * s, 0.75 * s, 0.34 * s);
+      ctx.fillRect(toX(q.gunX) - 0.75 * s, groundY - 0.5 * s, 0.28 * s, 0.5 * s);
+      // пружина/ствол
+      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = Math.max(2, 0.06 * s);
+      ctx.beginPath(); ctx.moveTo(toX(q.gunX) + 0.6 * s, groundY - 0.36 * s); ctx.lineTo(toX(q.gunX) + 1.15 * s, groundY - 0.36 * s); ctx.stroke();
+      drawBall(toX(q.ballX), groundY - 0.36 * s, 0.16 * s);
+    } else if (mode === 'boats'){
+      var b = st.boats;
+      drawBoat(toX(b.x1), groundY - 6, '#8b5cf6');
+      drawBoat(toX(b.x2), groundY - 6, '#ec4899');
+    }
+  }
+
+  // ===== UI =====
+  var explanations = {
+    cart1: '<b>Опыт с одной тележкой (рис. 48):</b> к тележке прикреплена согнутая металлическая пластина, зафиксированная нитью. Пережигаем нить — пластина выпрямляется.<br><br><b>Результат:</b> тележка остаётся на месте. Пластина не действует на тележку — нет взаимодействия, нет и изменения скорости.',
+    cart2: '<b>Опыт с двумя тележками (рис. 49):</b> вплотную к пластине вторая тележка. Пережигаем нить — пластина толкает вторую тележку, но и первая приходит в движение.<br><br><b>Физика:</b> действие не может быть односторонним. Импульсы тележек равны по величине и противоположны по направлению (p₁ = −p₂), а скорости обратно пропорционально массам: чем больше груз, тем меньше скорость.',
+    shot: '<b>Выстрел из пружинного пистолета:</b> шарик и пистолет взаимодействуют. Шарик вылетает вперёд, а пистолет движется назад — это <b>отдача</b>.<br><br><b>Физика:</b> импульсы равны и противоположны. Лёгкий шарик получает большую скорость, тяжёлый пистолет — меньшую.',
+    boats: '<b>Взаимодействие лодок (рис. 51):</b> сидя в лодке, отталкиваются от лодки товарища — обе лодки приходят в движение в противоположные стороны.<br><br><b>Физика:</b> каждая лодка действует на другую. Импульсы равны и противоположны, скорости зависят от масс.'
+  };
+  var overlays = {
+    cart1: 'Нажми «Пережечь нить»',
+    cart2: 'Нажми «Пережечь нить» и смотри на обе тележки',
+    shot: 'Нажми «Выстрел»',
+    boats: 'Нажми «Оттолкнуться»'
+  };
+
+  function renderControls(){
+    var c = document.getElementById('controls');
+    var html = '';
+    if (mode === 'cart1'){
+      html = '<div class="btns"><button class="btn accent" onclick="act()">🔥 Пережечь нить</button><button class="btn" onclick="resetMode()">↺ Сброс</button></div>';
+    } else if (mode === 'cart2'){
+      html = '<div class="btns"><button class="btn accent" onclick="act()">🔥 Пережечь нить</button><button class="btn" onclick="resetMode()">↺ Сброс</button></div>'
+        + '<div class="ctl"><label class="chk"><input type="checkbox" id="secondChk"' + (st.cart2.second ? ' checked' : '') + '> Подставить вторую тележку</label></div>'
+        + '<div class="ctl"><label>Масса тележки 1 <b id="m1l">' + fmt(st.cart2.m1) + ' кг</b></label><input type="range" id="m1r" min="0.5" max="3" step="0.1" value="' + st.cart2.m1 + '"></div>'
+        + '<div class="ctl"><label>Масса тележки 2 (с грузом) <b id="m2l">' + fmt(st.cart2.m2) + ' кг</b></label><input type="range" id="m2r" min="0.5" max="3" step="0.1" value="' + st.cart2.m2 + '"></div>';
+    } else if (mode === 'shot'){
+      html = '<div class="btns"><button class="btn accent" onclick="act()">💥 Выстрел</button><button class="btn" onclick="resetMode()">↺ Сброс</button></div>'
+        + '<div class="ctl"><label>Масса шарика <b id="mbl">' + fmt(st.shot.mb) + ' кг</b></label><input type="range" id="mbr" min="0.1" max="1" step="0.05" value="' + st.shot.mb + '"></div>';
+    } else {
+      html = '<div class="btns"><button class="btn accent" onclick="act()">🚣 Оттолкнуться</button><button class="btn" onclick="resetMode()">↺ Сброс</button></div>'
+        + '<div class="ctl"><label>Масса лодки 1 <b id="m1l">' + fmt(st.boats.m1) + ' кг</b></label><input type="range" id="m1r" min="0.5" max="3" step="0.1" value="' + st.boats.m1 + '"></div>'
+        + '<div class="ctl"><label>Масса лодки 2 <b id="m2l">' + fmt(st.boats.m2) + ' кг</b></label><input type="range" id="m2r" min="0.5" max="3" step="0.1" value="' + st.boats.m2 + '"></div>';
+    }
+    c.innerHTML = html;
+
+    var chk = document.getElementById('secondChk');
+    if (chk) chk.addEventListener('change', function(e){ st.cart2.second = e.target.checked; resetMode(); });
+    bindRange('m1r', 'm1l', function(v){ (mode === 'cart2' ? st.cart2 : st.boats).m1 = v; }, ' кг');
+    bindRange('m2r', 'm2l', function(v){ (mode === 'cart2' ? st.cart2 : st.boats).m2 = v; }, ' кг');
+    bindRange('mbr', 'mbl', function(v){ st.shot.mb = v; }, ' кг');
+
+    document.getElementById('explain').innerHTML = explanations[mode];
+    document.getElementById('overlay').textContent = overlays[mode];
+  }
+  function bindRange(id, lab, fn, suffix){
+    var r = document.getElementById(id);
+    if (!r) return;
+    r.addEventListener('input', function(e){
+      var v = parseFloat(e.target.value);
+      fn(v);
+      document.getElementById(lab).textContent = fmt(v) + suffix;
+    });
+  }
+
+  function updateReadout(){
+    var k1 = document.getElementById('k1'), k2 = document.getElementById('k2');
+    var v1 = 0, v2 = 0, m1 = 1, m2 = 1;
+    if (mode === 'cart1'){
+      k1.textContent = 'Скорость тележки'; k2.textContent = 'Скорость 2';
+      v1 = st.cart1.v;
+    } else if (mode === 'cart2'){
+      k1.textContent = 'Скорость тележки 1'; k2.textContent = 'Скорость тележки 2';
+      v1 = st.cart2.v1; v2 = st.cart2.v2; m1 = st.cart2.m1; m2 = st.cart2.m2;
+    } else if (mode === 'shot'){
+      k1.textContent = 'Скорость шарика'; k2.textContent = 'Скорость пистолета';
+      v1 = st.shot.ballV; v2 = st.shot.gunV; m1 = st.shot.mb; m2 = 1.5;
+    } else {
+      k1.textContent = 'Скорость лодки 1'; k2.textContent = 'Скорость лодки 2';
+      v1 = st.boats.v1; v2 = st.boats.v2; m1 = st.boats.m1; m2 = st.boats.m2;
+    }
+    document.getElementById('r1').textContent = fmt(Math.abs(v1)) + ' м/с';
+    document.getElementById('r2').textContent = fmt(Math.abs(v2)) + ' м/с';
+    document.getElementById('p1').textContent = fmt(m1 * Math.abs(v1));
+    document.getElementById('p2').textContent = fmt(m2 * Math.abs(v2));
+  }
+
+  // ===== действия =====
+  window.act = function(){
+    if (mode === 'cart1'){
+      st.cart1.thread = false;
+    } else if (mode === 'cart2'){
+      st.cart2.thread = false;
+    } else if (mode === 'shot'){
+      var s = st.shot;
+      if (!s.fired){
+        s.fired = true;
+        s.ballV = J_IMP / s.mb / 3;
+        s.gunV = -J_IMP / 1.5 / 3;
+      }
+    } else if (mode === 'boats'){
+      var b = st.boats;
+      if (!b.pushed){
+        b.pushed = true;
+        b.v1 = -J_IMP / b.m1 / 2; b.v2 = J_IMP / b.m2 / 2;
+      }
+    }
+  };
+  window.resetMode = function(){
+    st.cart1 = { x: 5, v: 0, thread: true, plate: 0 };
+    st.cart2 = { x1: 5, x2: 7, v1: 0, v2: 0, m1: st.cart2.m1, m2: st.cart2.m2, thread: true, plate: 0, released: false, second: st.cart2.second };
+    st.shot = { gunX: 4, gunV: 0, ballX: 5.2, ballV: 0, mb: st.shot.mb, fired: false };
+    st.boats = { x1: 5, x2: 7, v1: 0, v2: 0, m1: st.boats.m1, m2: st.boats.m2, pushed: false };
+    renderControls();
+    updateReadout();
+  };
+  window.setMode = function(m){
+    mode = m;
+    document.querySelectorAll('.tab').forEach(function(t, i){
+      var ids = ['cart1', 'cart2', 'shot', 'boats'];
+      t.classList.toggle('active', ids[i] === m);
+    });
+    resetMode();
+  };
+
+  // ===== цикл =====
+  var last = 0;
+  function loop(ts){
+    requestAnimationFrame(loop);
+    if (!last) last = ts;
+    var dt = Math.min(0.033, (ts - last) / 1000); last = ts;
+    step(dt);
+    draw();
+    updateReadout();
+  }
+  window._step = step; window._st = st; window._updateReadout = updateReadout;
+  window._getMode = function(){ return mode; };
+
+  resize();
+  renderControls();
+  updateReadout();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
