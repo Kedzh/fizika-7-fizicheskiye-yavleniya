@@ -80,7 +80,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   var renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.VSMShadowMap;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
@@ -99,7 +99,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -40; sun.shadow.camera.right = 40;
   sun.shadow.camera.top = 32; sun.shadow.camera.bottom = -32; sun.shadow.camera.far = 160;
-  sun.shadow.radius = 5; sun.shadow.blurSamples = 8; sun.shadow.bias = -0.0002;
+  sun.shadow.radius = 5; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
   scene.add(sun);
   var fill = new THREE.DirectionalLight(0x8fb3ff, 0.22);
   fill.position.set(22, 16, -26); scene.add(fill);
@@ -150,9 +150,32 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   var table = new THREE.Mesh(roundedBox(30, 10, 0.5, 0.4), new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.65, metalness: 0.05 }));
   table.position.set(3, -0.5, 0); table.receiveShadow = true; table.castShadow = true; scene.add(table);
 
-  // вода (для лодок)
-  var water = new THREE.Mesh(new THREE.BoxGeometry(30, 0.35, 12), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.25, metalness: 0.15, transparent: true, opacity: 0.92 }));
+  // вода (для лодок): волны анимируются по синусам
+  var waterGeo = new THREE.PlaneGeometry(30, 12, 48, 20);
+  waterGeo.rotateX(-Math.PI / 2);
+  var water = new THREE.Mesh(waterGeo, new THREE.MeshStandardMaterial({ color: 0x1746a8, roughness: 0.14, metalness: 0.5, transparent: true, opacity: 0.95 }));
   water.position.set(3, -0.32, 0); water.receiveShadow = true; water.visible = false; scene.add(water);
+  var waterBase = null;
+  function animWater(t){
+    if (waterBase === null) waterBase = Float32Array.from(waterGeo.attributes.position.array);
+    var pos = waterGeo.attributes.position;
+    for (var i = 0; i < pos.count; i++){
+      var x = waterBase[i * 3], z = waterBase[i * 3 + 2];
+      pos.array[i * 3 + 1] = Math.sin(x * 0.45 + t * 1.6) * 0.05 + Math.sin(z * 0.75 + t * 1.1) * 0.04
+        + Math.sin(x * 0.22 + z * 0.31 + t * 0.8) * 0.025;
+    }
+    pos.needsUpdate = true;
+    waterGeo.computeVertexNormals();
+  }
+  // кильватерные дорожки
+  function wakeMesh(){
+    var m = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.15), new THREE.MeshBasicMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.22, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.visible = false;
+    return m;
+  }
+  var wake1 = wakeMesh(), wake2 = wakeMesh();
+  scene.add(wake1); scene.add(wake2);
 
   // ===== орбита-камера =====
   var orbit = { theta: 0.9, phi: 1.05, dist: 26, target: new THREE.Vector3(2, 1.5, 0) };
@@ -218,19 +241,40 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
 
   function boatMesh(color){
     var g = new THREE.Group();
-    var hull = new THREE.Mesh(roundedBox(2.4, 1.15, 0.5, 0.3), new THREE.MeshStandardMaterial({ color: color, roughness: 0.5, metalness: 0.1 }));
-    hull.position.y = 0.3; hull.castShadow = true; hull.receiveShadow = true; g.add(hull);
-    var bow = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.0, 4), new THREE.MeshStandardMaterial({ color: color, roughness: 0.5 }));
-    bow.rotation.z = -Math.PI / 2; bow.rotation.y = Math.PI / 4;
-    bow.position.set(1.7, 0.3, 0); bow.castShadow = true; g.add(bow);
-    var head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 14), new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 }));
-    head.position.set(-0.2, 1.32, 0); head.castShadow = true; g.add(head);
-    var torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.24, 0.66, 14), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 }));
-    torso.position.set(-0.2, 0.88, 0); torso.castShadow = true; g.add(torso);
-    var armGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.5, 8);
-    var arm1 = new THREE.Mesh(armGeo, new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 }));
-    arm1.position.set(-0.2, 1.02, 0.3); arm1.rotation.x = 0.7; arm1.castShadow = true; g.add(arm1);
-    var arm2 = arm1.clone(); arm2.position.z = -0.3; arm2.rotation.x = -0.7; g.add(arm2);
+    // корпус: вид сверху — заострённый нос, скруглённая корма и днище
+    var shape = new THREE.Shape();
+    shape.moveTo(1.55, 0);
+    shape.quadraticCurveTo(0.7, 0.62, -0.5, 0.6);
+    shape.quadraticCurveTo(-1.32, 0.55, -1.32, 0);
+    shape.quadraticCurveTo(-1.32, -0.55, -0.5, -0.6);
+    shape.quadraticCurveTo(0.7, -0.62, 1.55, 0);
+    var hullGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.3, bevelEnabled: true, bevelThickness: 0.17, bevelSize: 0.13, bevelSegments: 3, curveSegments: 12 });
+    hullGeo.rotateX(-Math.PI / 2);
+    var hull = new THREE.Mesh(hullGeo, new THREE.MeshStandardMaterial({ color: color, roughness: 0.42, metalness: 0.12 }));
+    hull.position.y = -0.35; hull.castShadow = true; hull.receiveShadow = true;
+    g.add(hull);
+    // внутренняя палуба и борта
+    var inner = new THREE.Mesh(roundedBox(2.35, 1.02, 0.05, 0.28), new THREE.MeshStandardMaterial({ color: 0x2b2436, roughness: 0.85 }));
+    inner.position.set(-0.12, 0.13, 0); g.add(inner);
+    // скамья (дерево)
+    var bench = new THREE.Mesh(roundedBox(0.5, 1.05, 0.08, 0.05), new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.7 }));
+    bench.position.set(-0.42, 0.18, 0); bench.castShadow = true; g.add(bench);
+    // человек у носа, лицом вперёд
+    var matSkin = new THREE.MeshStandardMaterial({ color: 0xf2c27b, roughness: 0.6 });
+    var matShirt = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 });
+    var torso = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.23, 0.58, 14), matShirt);
+    torso.position.set(0.32, 0.5, 0); torso.rotation.z = -0.12; torso.castShadow = true; g.add(torso);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.185, 18, 14), matSkin);
+    head.position.set(0.38, 0.95, 0); head.castShadow = true; g.add(head);
+    var cap = new THREE.Mesh(new THREE.SphereGeometry(0.195, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2.6), new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.55 }));
+    cap.position.set(0.38, 0.99, 0); g.add(cap);
+    // руки: в покое опущены, при толчке вытянуты вперёд
+    var armGeo = new THREE.CylinderGeometry(0.062, 0.062, 0.56, 10);
+    var arm1 = new THREE.Mesh(armGeo, matShirt);
+    arm1.position.set(0.42, 0.62, 0.19); arm1.castShadow = true; g.add(arm1);
+    var arm2 = new THREE.Mesh(armGeo, matShirt);
+    arm2.position.set(0.42, 0.62, -0.19); arm2.castShadow = true; g.add(arm2);
+    g.userData.arms = [arm1, arm2];
     return g;
   }
 
@@ -280,7 +324,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   var sim = {
     carts: { x1: -1, x2: 1, v1: 0, v2: 0, m1: 1, m2: 1, pushing: false, pushT: 0, second: true },
     shot:  { gunX: -3, gunV: 0, ballX: -1.2, ballV: 0, mb: 0.3, pushing: false, pushT: 0 },
-    boats: { x1: -3, x2: 1.5, v1: 0, v2: 0, m1: 1, m2: 1, pushing: false, pushT: 0 }
+    boats: { x1: -2.2, x2: 2.2, v1: 0, v2: 0, m1: 1, m2: 1, pushing: false, pushT: 0 }
   };
   var SPR = {
     carts: { J: 3.0, T: 0.5 },
@@ -320,10 +364,32 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
 
     boat1.visible = mode === 'boats';
     boat2.visible = mode === 'boats';
-    boat1.position.set(b.x1, -0.2, 0);
-    boat2.position.set(b.x2, -0.2, 0);
+    // качка лодок на волнах
+    var bt = simT;
+    boat1.position.set(b.x1, -0.16 + Math.sin(bt * 1.7) * 0.045, 0);
+    boat2.position.set(b.x2, -0.16 + Math.sin(bt * 1.7 + 1.9) * 0.045, 0);
+    boat1.rotation.set(Math.sin(bt * 1.15 + 0.6) * 0.028, 0, Math.sin(bt * 1.3) * 0.035);
+    boat2.rotation.set(Math.sin(bt * 1.15 + 2.4) * 0.028, Math.PI, Math.sin(bt * 1.3 + 1.2) * 0.035);
+    // руки: при толчке вытянуты вперёд
+    [boat1, boat2].forEach(function(bm){
+      var target = b.pushing ? -1.35 : -0.55;
+      bm.userData.arms.forEach(function(arm){
+        arm.rotation.z += (target - arm.rotation.z) * 0.18;
+      });
+    });
+    // кильватерные дорожки
+    [[wake1, b.x1, b.v1], [wake2, b.x2, b.v2]].forEach(function(w){
+      var wk = w[0], bx = w[1], v = w[2];
+      wk.visible = mode === 'boats' && Math.abs(v) > 0.06;
+      if (wk.visible){
+        wk.position.set(bx - (v < 0 ? -1 : 1) * 1.85, -0.13, 0);
+        wk.material.opacity = Math.min(0.3, Math.abs(v) * 0.11);
+        wk.scale.set(1 + Math.abs(v) * 0.22, 1 + Math.abs(v) * 0.1, 1);
+      }
+    });
 
     table.visible = mode !== 'boats';
+    grid.visible = mode !== 'boats';
     water.visible = mode === 'boats';
     orbit.target.set(mode === 'boats' ? 0 : 1, 1.2, 0);
 
@@ -413,6 +479,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
         if (k === 1){ b.v1 = v; b.x1 += v * dt; } else { b.v2 = v; b.x2 += v * dt; }
       });
     }
+    if (mode === 'boats') animWater(simT);
     recordHist();
     placeObjects();
   }
@@ -563,7 +630,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
     simT = 0; hist = []; curF = 0;
     sim.carts = { x1: -1, x2: 1, v1: 0, v2: 0, m1: sim.carts.m1, m2: sim.carts.m2, pushing: false, pushT: 0, second: sim.carts.second };
     sim.shot = { gunX: -3, gunV: 0, ballX: -1.2, ballV: 0, mb: sim.shot.mb, pushing: false, pushT: 0 };
-    sim.boats = { x1: -3, x2: 1.5, v1: 0, v2: 0, m1: sim.boats.m1, m2: sim.boats.m2, pushing: false, pushT: 0 };
+    sim.boats = { x1: -2.2, x2: 2.2, v1: 0, v2: 0, m1: sim.boats.m1, m2: sim.boats.m2, pushing: false, pushT: 0 };
     placeObjects();
     updateReadout();
     drawGraph();
@@ -591,6 +658,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   window._updateReadout = updateReadout;
   window._getMode = function(){ return mode; };
   window._getHist = function(){ return hist; }; window._getF = function(){ return curF; };
+  window._objs = { grid: grid, water: water, table: table, wake1: wake1, wake2: wake2 };
 
   renderControls();
   window._reset();

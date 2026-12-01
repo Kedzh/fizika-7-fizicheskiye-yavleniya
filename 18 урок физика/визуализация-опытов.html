@@ -246,20 +246,52 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
   }
-  function drawBoat(x, y, color, mirror, bob){
+  function drawBoat(x, y, color, mirror, bob, pushing){
     var s = mScale();
-    var yy = y + Math.sin(bob) * 0.05 * s;
+    ctx.save();
+    ctx.translate(x, y + Math.sin(bob) * 0.04 * s);
+    ctx.rotate(Math.sin(bob * 0.8) * 0.022 * mirror);
+    ctx.scale(mirror, 1);
+    // корпус: изогнутый борт и днище
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(x - 1.1 * s, yy);
-    ctx.lineTo(x + 1.1 * s, yy);
-    ctx.lineTo(x + 0.75 * s, yy + 0.38 * s);
-    ctx.lineTo(x - 0.75 * s, yy + 0.38 * s);
-    ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#facc15';
-    ctx.beginPath(); ctx.arc(x, yy - 0.55 * s, 0.16 * s, 0, 7); ctx.fill();
+    ctx.moveTo(-1.1 * s, -0.02 * s);
+    ctx.lineTo(0.92 * s, -0.02 * s);
+    ctx.quadraticCurveTo(1.32 * s, 0.08 * s, 1.0 * s, 0.34 * s);
+    ctx.quadraticCurveTo(0, 0.56 * s, -0.98 * s, 0.34 * s);
+    ctx.closePath();
+    ctx.fill();
+    // блик по борту
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(-1.08 * s, -0.02 * s, 2.0 * s, 0.07 * s);
+    // тень внутри корпуса и скамья
+    ctx.fillStyle = 'rgba(15,10,25,0.30)';
+    ctx.fillRect(-0.95 * s, 0.05 * s, 1.7 * s, 0.1 * s);
+    ctx.fillStyle = 'rgba(120,80,40,0.85)';
+    ctx.fillRect(-0.36 * s, -0.04 * s, 0.6 * s, 0.075 * s);
+    // человек у носа
+    var hx = 0.34 * s, hy = -0.6 * s;
     ctx.fillStyle = '#ef4444';
-    ctx.fillRect(x - 0.12 * s, yy - 0.42 * s, 0.24 * s, 0.42 * s);
+    ctx.fillRect(hx - 0.13 * s, hy + 0.1 * s, 0.26 * s, 0.52 * s);
+    // руки: при толчке вытянуты вперёд
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = Math.max(3, 0.085 * s);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (pushing){ ctx.moveTo(hx + 0.1 * s, hy + 0.2 * s); ctx.lineTo(hx + 0.58 * s, hy + 0.3 * s); }
+    else { ctx.moveTo(hx + 0.1 * s, hy + 0.2 * s); ctx.lineTo(hx + 0.32 * s, hy + 0.52 * s); }
+    ctx.stroke();
+    ctx.beginPath();
+    if (pushing){ ctx.moveTo(hx + 0.1 * s, hy + 0.3 * s); ctx.lineTo(hx + 0.54 * s, hy + 0.44 * s); }
+    else { ctx.moveTo(hx + 0.1 * s, hy + 0.3 * s); ctx.lineTo(hx + 0.26 * s, hy + 0.6 * s); }
+    ctx.stroke();
+    // голова и кепка
+    ctx.fillStyle = '#f2c27b';
+    ctx.beginPath(); ctx.arc(hx, hy, 0.145 * s, 0, 7); ctx.fill();
+    ctx.fillStyle = '#2563eb';
+    ctx.beginPath(); ctx.arc(hx, hy - 0.02 * s, 0.15 * s, Math.PI, 0); ctx.fill();
+    ctx.fillRect(hx - 0.02 * s, hy - 0.075 * s, 0.24 * s, 0.045 * s);
+    ctx.restore();
   }
   function arrow(x, y, dx, dy, color, label, dashed){
     if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
@@ -344,8 +376,20 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
       arrow(toX(q.gunX) - 0.3 * s, groundY - 1.55 * s, q.gunV * 12, 0, '#94a3b8', 'v₂');
     } else if (mode === 'boats'){
       var b = st.boats;
-      drawBoat(toX(b.x1), groundY - 6, '#8b5cf6', 1, Date.now() / 600);
-      drawBoat(toX(b.x2), groundY - 6, '#ec4899', -1, Date.now() / 600 + 2);
+      // кильватерные дорожки
+      [[toX(b.x1), b.v1], [toX(b.x2), b.v2]].forEach(function(w){
+        var v = w[1];
+        if (Math.abs(v) < 0.06) return;
+        var dir = v < 0 ? -1 : 1;
+        for (var i = 1; i <= 3; i++){
+          ctx.fillStyle = 'rgba(190,225,255,' + (0.17 - i * 0.042) + ')';
+          ctx.beginPath();
+          ctx.ellipse(w[0] - dir * (0.85 + i * 0.55) * s, groundY - 5, (0.32 + i * 0.16) * s, 0.055 * s, 0, 0, 7);
+          ctx.fill();
+        }
+      });
+      drawBoat(toX(b.x1), groundY - 6, '#8b5cf6', 1, simT * 2.3, b.pushing);
+      drawBoat(toX(b.x2), groundY - 6, '#ec4899', -1, simT * 2.3 + 2, b.pushing);
       if (curF > 0.01){
         var fl = curF / 6.28 * 55;
         arrow(toX(b.x1), groundY - 1.35 * s, -fl, 0, '#f97316', 'F₁');
