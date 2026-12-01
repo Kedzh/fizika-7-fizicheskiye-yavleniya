@@ -16,7 +16,7 @@ header p{color:var(--muted);margin-top:2px}
 .tab{padding:10px 18px;border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:10px;font-family:inherit;font-weight:700;font-size:.95rem;cursor:pointer;transition:all .2s}
 .tab:hover{border-color:var(--primary);transform:translateY(-1px)}
 .tab.active{background:var(--primary);border-color:var(--primary);color:#fff}
-.layout{display:grid;grid-template-columns:1fr 360px;min-height:calc(100vh - 150px)}
+.layout{display:grid;grid-template-columns:1fr 380px;height:calc(100vh - 150px);min-height:520px}
 #viewport{position:relative;overflow:hidden;background:linear-gradient(180deg,#0b1220,#0f1a30)}
 #viewport canvas{display:block;width:100%;height:100%}
 #viewport .overlay{position:absolute;left:14px;bottom:12px;font-size:.8rem;color:var(--muted);background:rgba(11,18,32,.7);padding:6px 12px;border-radius:8px;border:1px solid var(--border);pointer-events:none}
@@ -37,6 +37,9 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
 .stat{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px 8px;text-align:center}
 .stat .k{display:block;font-size:.72rem;color:var(--muted);margin-bottom:4px}
 .stat .v{display:block;font-size:1rem;font-weight:800;color:var(--yellow)}
+#graph{width:100%;height:150px;display:block;border:1px solid var(--border);border-radius:10px;margin-bottom:6px}
+.graph-legend{display:flex;gap:14px;font-size:.78rem;color:var(--muted);margin-bottom:14px;flex-wrap:wrap}
+.graph-legend .sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .explain{background:var(--panel2);border-left:4px solid var(--primary);border-radius:8px;padding:14px;font-size:.9rem;line-height:1.55}
 .explain b{color:var(--yellow)}
 @media (max-width:900px){.layout{grid-template-columns:1fr;height:auto}#viewport{height:55vh;min-height:340px}aside{border-left:none;border-top:1px solid var(--border)}}
@@ -45,7 +48,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
 <body>
 <header>
   <h1>🧪 Визуализация опытов. §20. Взаимодействие тел</h1>
-  <p>Тележки с пластиной, выстрел и отдача, взаимодействие лодок</p>
+  <p>Пружина толкает тела, силы равны и противоположны, импульсы компенсируют друг друга</p>
 </header>
 <div class="tabs">
   <button class="tab active" onclick="setMode('cart1')">🛷 Одна тележка</button>
@@ -66,6 +69,14 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
       <div class="stat"><span class="k">Импульс 1 (m·v)</span><span class="v" id="p1">0,00</span></div>
       <div class="stat"><span class="k">Импульс 2 (m·v)</span><span class="v" id="p2">0,00</span></div>
     </div>
+    <div class="ctl"><label>Импульсы тел во времени</label>
+      <canvas id="graph" width="640" height="300"></canvas>
+    </div>
+    <div class="graph-legend">
+      <span><span class="sw" style="background:#3b82f6"></span>p₁</span>
+      <span><span class="sw" style="background:#22c55e"></span>p₂</span>
+      <span><span class="sw" style="background:#f97316"></span>силы F₁ = F₂ — стрелками на сцене</span>
+    </div>
     <div class="explain" id="explain"></div>
   </aside>
 </div>
@@ -82,93 +93,144 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   }
   window.addEventListener('resize', resize);
 
-  // ===== мировые координаты: метры, стол 0..14 м =====
-  var VIEW_X0 = -1, VIEW_X1 = 15;
+  // ===== мировые координаты: метры, стол 0..11 м =====
+  var VIEW_X0 = -1, VIEW_X1 = 11;
   function toX(m){ return (m - VIEW_X0) / (VIEW_X1 - VIEW_X0) * W; }
   function mScale(){ return W / (VIEW_X1 - VIEW_X0); }
-
-  // ===== состояние =====
-  var mode = 'cart1';
-  var st = {
-    cart1: { x: 5, v: 0, thread: true, plate: 0 },
-    cart2: { x1: 5, x2: 7, v1: 0, v2: 0, m1: 1, m2: 1, thread: true, plate: 0, released: false, second: true },
-    shot:  { gunX: 4, gunV: 0, ballX: 5.2, ballV: 0, mb: 0.2, fired: false },
-    boats: { x1: 5, x2: 7, v1: 0, v2: 0, m1: 1, m2: 1, pushed: false }
-  };
-  var J_IMP = 4; // импульс взаимодействия, кг·м/с
 
   function fmt(x){ return x.toFixed(2).replace('.', ','); }
   function sgn(x){ return x < 0 ? -1 : 1; }
 
+  // ===== состояние =====
+  var mode = 'cart1';
+  var simT = 0;
+  var hist = []; // {t, p1, p2}
+  var wheelAngle1 = 0, wheelAngle2 = 0;
+  var st = {
+    cart1: { x: 4, v: 0, thread: true, plate: 0 },
+    cart2: { x1: 4, x2: 6, v1: 0, v2: 0, m1: 1, m2: 1, thread: true, plate: 0, pushing: false, pushT: 0, second: true },
+    shot:  { gunX: 3.5, gunV: 0, ballX: 4.7, ballV: 0, mb: 0.2, pushing: false, pushT: 0 },
+    boats: { x1: 4, x2: 6, v1: 0, v2: 0, m1: 1, m2: 1, pushing: false, pushT: 0 }
+  };
+  // параметры пружины: импульс J, длительность толчка T
+  var SPR = {
+    cart2: { J: 4.0, T: 0.5 },
+    shot:  { J: 1.33, T: 0.35 },
+    boats: { J: 2.0, T: 0.5 }
+  };
+  function springF(k){ // закон Гука-подобного толчка: F(t) = pi*J/(2T) * sin(pi t / T)
+    var s = SPR[k], T = s.T;
+    return (Math.PI * s.J) / (2 * T) * Math.sin(Math.PI * Math.min(stMode(k).pushT, T) / T);
+  }
+  function stMode(k){ return k === 'cart2' ? st.cart2 : k === 'shot' ? st.shot : st.boats; }
+  var curF = 0; // текущая сила взаимодействия (для стрелок)
+
   // ===== физика =====
   function step(dt){
+    simT += dt;
+    curF = 0;
     if (mode === 'cart1'){
       var s = st.cart1;
       if (!s.thread){ s.plate = Math.min(1, s.plate + dt * 4); }
-      if (s.v !== 0){ s.v -= sgn(s.v) * 1.2 * dt; if (Math.abs(s.v) < 0.02) s.v = 0; }
+      if (s.v !== 0){ s.v -= sgn(s.v) * 0.25 * dt; if (Math.abs(s.v) < 0.02) s.v = 0; }
       s.x += s.v * dt;
     } else if (mode === 'cart2'){
       var s = st.cart2;
       if (!s.thread){ s.plate = Math.min(1, s.plate + dt * 4); }
-      if (!s.released && s.plate >= 0.15 && s.thread === false && s.second){
-        s.released = true;
-        s.v1 = -J_IMP / s.m1; s.v2 = J_IMP / s.m2;
-      }
-      if (!s.released && s.plate >= 0.15 && s.thread === false && !s.second){
-        s.released = true; // взаимодействия нет — тележка остаётся
-        s.v1 = 0;
+      if (s.pushing){
+        s.pushT += dt;
+        var F = springF('cart2');
+        curF = F;
+        if (s.second){
+          s.v1 -= F / s.m1 * dt;
+          s.v2 += F / s.m2 * dt;
+        }
+        if (s.pushT >= SPR.cart2.T) s.pushing = false;
       }
       [1, 2].forEach(function(k){
         var v = k === 1 ? s.v1 : s.v2;
-        if (v !== 0){ v -= sgn(v) * 0.8 * dt; if (Math.abs(v) < 0.03) v = 0; }
-        if (k === 1){ s.v1 = v; s.x1 += v * dt; } else { s.v2 = v; s.x2 += v * dt; }
+        if (v !== 0){ v -= sgn(v) * 0.25 * dt; if (Math.abs(v) < 0.03) v = 0; }
+        if (k === 1){ s.v1 = v; s.x1 += v * dt; wheelAngle1 += v / 0.14 * dt; }
+        else { s.v2 = v; s.x2 += v * dt; wheelAngle2 += v / 0.14 * dt; }
       });
     } else if (mode === 'shot'){
       var s = st.shot;
-      if (s.fired){
-        if (s.ballV !== 0){ s.ballV -= sgn(s.ballV) * 0.1 * dt; if (Math.abs(s.ballV) < 0.02) s.ballV = 0; }
-        if (s.gunV !== 0){ s.gunV -= sgn(s.gunV) * 0.3 * dt; if (Math.abs(s.gunV) < 0.02) s.gunV = 0; }
-        s.ballX += s.ballV * dt;
-        s.gunX += s.gunV * dt;
+      if (s.pushing){
+        s.pushT += dt;
+        var F = springF('shot');
+        curF = F;
+        s.ballV += F / s.mb * dt;
+        s.gunV -= F / 1.5 * dt;
+        if (s.pushT >= SPR.shot.T) s.pushing = false;
       }
+      if (s.ballV !== 0){ s.ballV -= sgn(s.ballV) * 0.05 * dt; if (Math.abs(s.ballV) < 0.02) s.ballV = 0; }
+      if (s.gunV !== 0){ s.gunV -= sgn(s.gunV) * 0.25 * dt; if (Math.abs(s.gunV) < 0.02) s.gunV = 0; }
+      s.ballX += s.ballV * dt;
+      s.gunX += s.gunV * dt;
     } else if (mode === 'boats'){
       var s = st.boats;
-      if (s.pushed){
-        [1, 2].forEach(function(k){
-          var v = k === 1 ? s.v1 : s.v2;
-          if (v !== 0){ v -= sgn(v) * 0.55 * dt; if (Math.abs(v) < 0.03) v = 0; }
-          if (k === 1){ s.v1 = v; s.x1 += v * dt; } else { s.v2 = v; s.x2 += v * dt; }
-        });
+      if (s.pushing){
+        s.pushT += dt;
+        var F = springF('boats');
+        curF = F;
+        s.v1 -= F / s.m1 * dt;
+        s.v2 += F / s.m2 * dt;
+        if (s.pushT >= SPR.boats.T) s.pushing = false;
       }
+      [1, 2].forEach(function(k){
+        var v = k === 1 ? s.v1 : s.v2;
+        if (v !== 0){ v -= 0.5 * v * dt; if (Math.abs(v) < 0.03) v = 0; }
+        if (k === 1){ s.v1 = v; s.x1 += v * dt; } else { s.v2 = v; s.x2 += v * dt; }
+      });
     }
+    recordHist();
+  }
+
+  function currentPM(){
+    if (mode === 'cart1') return [1 * st.cart1.v, 0];
+    if (mode === 'cart2') return [st.cart2.m1 * st.cart2.v1, st.cart2.m2 * st.cart2.v2];
+    if (mode === 'shot') return [st.shot.mb * st.shot.ballV, 1.5 * st.shot.gunV];
+    return [st.boats.m1 * st.boats.v1, st.boats.m2 * st.boats.v2];
+  }
+  function recordHist(){
+    var p = currentPM();
+    hist.push({ t: simT, p1: p[0], p2: p[1] });
+    while (hist.length > 900) hist.shift();
   }
 
   // ===== рисование =====
-  function drawCart(x, y, color, mirror){
+  function drawCart(x, y, color, wheelAngle){
     var s = mScale();
     var w = 1.6 * s, h = 0.55 * s, wy = y;
     ctx.fillStyle = color;
     ctx.fillRect(x - w / 2, wy - h - 0.28 * s, w, h);
-    ctx.fillStyle = '#0f172a';
+    // колёса с вращением (спица)
     [-0.5, 0.5].forEach(function(k){
+      var cx = x + k * w * 0.55, cy = wy - 0.12 * s, r = 0.14 * s;
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = Math.max(1.5, r * 0.16);
       ctx.beginPath();
-      ctx.arc(x + k * w * 0.55, wy - 0.12 * s, 0.14 * s, 0, 7);
-      ctx.fill();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(wheelAngle) * r * 0.85, cy + Math.sin(wheelAngle) * r * 0.85);
+      ctx.stroke();
     });
   }
-  function drawPlate(x, y, bent, mirror){
+  function drawSpring(x, y, ext, mirror){
     var s = mScale();
+    var L = (0.35 + 0.55 * ext) * s;
     ctx.strokeStyle = '#f97316';
     ctx.lineWidth = Math.max(2, 0.07 * s);
     ctx.beginPath();
-    if (bent < 0.5){
-      var k = 1 - bent * 2;
-      ctx.moveTo(x, y - 0.5 * s);
-      ctx.quadraticCurveTo(x + mirror * (0.45 + 0.4 * k) * s, y - 0.62 * s, x + mirror * (0.55 + 0.6 * k) * s, y - 0.42 * s);
-    } else {
-      ctx.moveTo(x, y - 0.5 * s);
-      ctx.lineTo(x + mirror * 0.8 * s, y - 0.5 * s);
+    var coils = 5, x0 = x, x1 = x + mirror * L;
+    ctx.moveTo(x0, y - 0.5 * s);
+    for (var i = 1; i <= coils; i++){
+      var t = i / coils;
+      var px = x0 + (x1 - x0) * t;
+      var py = y - 0.5 * s + (i % 2 ? -1 : 1) * 0.13 * s * (1 - ext * 0.55);
+      ctx.lineTo(px, py);
     }
+    ctx.lineTo(x1, y - 0.5 * s);
     ctx.stroke();
   }
   function drawThread(x1, y1, x2, y2){
@@ -179,31 +241,52 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
     ctx.setLineDash([]);
   }
   function drawBall(x, y, r){
-    ctx.fillStyle = '#3b82f6';
+    var g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.2, x, y, r);
+    g.addColorStop(0, '#93c5fd'); g.addColorStop(1, '#2563eb');
+    ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-    ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 2; ctx.stroke();
   }
-  function drawBoat(x, y, color, mirror){
+  function drawBoat(x, y, color, mirror, bob){
     var s = mScale();
+    var yy = y + Math.sin(bob) * 0.05 * s;
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(x - 1.1 * s, y);
-    ctx.lineTo(x + 1.1 * s, y);
-    ctx.lineTo(x + 0.75 * s, y + 0.38 * s);
-    ctx.lineTo(x - 0.75 * s, y + 0.38 * s);
+    ctx.moveTo(x - 1.1 * s, yy);
+    ctx.lineTo(x + 1.1 * s, yy);
+    ctx.lineTo(x + 0.75 * s, yy + 0.38 * s);
+    ctx.lineTo(x - 0.75 * s, yy + 0.38 * s);
     ctx.closePath(); ctx.fill();
-    // человек
     ctx.fillStyle = '#facc15';
-    ctx.beginPath(); ctx.arc(x, y - 0.55 * s, 0.16 * s, 0, 7); ctx.fill();
-    ctx.fillRect(x - 0.12 * s, y - 0.42 * s, 0.24 * s, 0.42 * s);
+    ctx.beginPath(); ctx.arc(x, yy - 0.55 * s, 0.16 * s, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(x - 0.12 * s, yy - 0.42 * s, 0.24 * s, 0.42 * s);
   }
+  function arrow(x, y, dx, dy, color, label, dashed){
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+    ctx.strokeStyle = color; ctx.fillStyle = color;
+    ctx.lineWidth = 3;
+    if (dashed) ctx.setLineDash([7, 5]);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + dx, y + dy); ctx.stroke();
+    ctx.setLineDash([]);
+    var ang = Math.atan2(dy, dx), hl = 11;
+    ctx.beginPath();
+    ctx.moveTo(x + dx, y + dy);
+    ctx.lineTo(x + dx - hl * Math.cos(ang - 0.42), y + dy - hl * Math.sin(ang - 0.42));
+    ctx.lineTo(x + dx - hl * Math.cos(ang + 0.42), y + dy - hl * Math.sin(ang + 0.42));
+    ctx.closePath(); ctx.fill();
+    if (label){
+      ctx.font = '700 13px Nunito, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, x + dx / 2, y + dy / 2 - 8);
+    }
+  }
+
   function draw(){
     ctx.clearRect(0, 0, W, H);
     var s = mScale();
-    var groundY = H * 0.72;
+    var groundY = H * 0.66;
 
     if (mode === 'boats'){
-      // вода
       var g = ctx.createLinearGradient(0, groundY - 10, 0, H);
       g.addColorStop(0, '#123a5f'); g.addColorStop(1, '#0b2740');
       ctx.fillStyle = g; ctx.fillRect(0, groundY, W, H - groundY);
@@ -217,54 +300,120 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
         ctx.stroke();
       }
     } else {
-      // стол
-      ctx.fillStyle = '#1e2a44';
+      ctx.fillStyle = '#28374f';
       ctx.fillRect(0, groundY, W, H - groundY);
-      ctx.strokeStyle = '#3b4d6b'; ctx.lineWidth = 3;
+      ctx.strokeStyle = '#4b628c'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(0, groundY); ctx.lineTo(W, groundY); ctx.stroke();
     }
 
     if (mode === 'cart1'){
       var c = st.cart1;
-      drawCart(toX(c.x), groundY, '#3b82f6');
-      drawPlate(toX(c.x) + 0.8 * s, groundY, c.plate, 1);
-      if (c.thread) drawThread(toX(c.x) + 1.35 * s, groundY - 0.42 * s, toX(c.x) + 1.35 * s, groundY - 0.02 * s);
+      drawCart(toX(c.x), groundY, '#3b82f6', wheelAngle1);
+      drawSpring(toX(c.x) + 0.85 * s, groundY, c.plate, 1);
+      if (c.thread) drawThread(toX(c.x) + 1.2 * s, groundY - 0.42 * s, toX(c.x) + 1.2 * s, groundY - 0.02 * s);
     } else if (mode === 'cart2'){
       var s2 = st.cart2;
-      drawCart(toX(s2.x1), groundY, '#3b82f6');
-      if (s2.second) drawCart(toX(s2.x2), groundY, '#22c55e');
-      drawPlate(toX(s2.x1) + 0.8 * s, groundY, s2.plate, 1);
-      if (s2.thread) drawThread(toX(s2.x1) + 1.35 * s, groundY - 0.42 * s, toX(s2.x1) + 1.35 * s, groundY - 0.02 * s);
+      drawCart(toX(s2.x1), groundY, '#3b82f6', wheelAngle1);
+      if (s2.second) drawCart(toX(s2.x2), groundY, '#22c55e', wheelAngle2);
+      drawSpring(toX(s2.x1) + 0.85 * s, groundY, s2.plate, 1);
+      if (s2.thread) drawThread(toX(s2.x1) + 1.2 * s, groundY - 0.42 * s, toX(s2.x1) + 1.2 * s, groundY - 0.02 * s);
+      // стрелки сил во время толчка
+      if (curF > 0.01 && s2.second){
+        var fl = curF / 12.57 * 60;
+        arrow(toX(s2.x1), groundY - 1.15 * s, -fl, 0, '#f97316', 'F₁ = ' + fmt(curF) + ' Н');
+        if (s2.second) arrow(toX(s2.x2), groundY - 1.15 * s, fl, 0, '#f97316', 'F₂ = ' + fmt(curF) + ' Н');
+      }
+      // стрелки скоростей
+      arrow(toX(s2.x1) - 0.2 * s, groundY - 1.6 * s, s2.v1 * 22, 0, '#3b82f6', 'v₁');
+      if (s2.second) arrow(toX(s2.x2) + 0.2 * s, groundY - 1.6 * s, s2.v2 * 22, 0, '#22c55e', 'v₂');
     } else if (mode === 'shot'){
       var q = st.shot;
-      // пистолет
       ctx.fillStyle = '#64748b';
       ctx.fillRect(toX(q.gunX) - 0.9 * s, groundY - 0.5 * s, 1.5 * s, 0.32 * s);
       ctx.fillRect(toX(q.gunX) - 0.35 * s, groundY - 0.82 * s, 0.75 * s, 0.34 * s);
       ctx.fillRect(toX(q.gunX) - 0.75 * s, groundY - 0.5 * s, 0.28 * s, 0.5 * s);
-      // пружина/ствол
       ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = Math.max(2, 0.06 * s);
       ctx.beginPath(); ctx.moveTo(toX(q.gunX) + 0.6 * s, groundY - 0.36 * s); ctx.lineTo(toX(q.gunX) + 1.15 * s, groundY - 0.36 * s); ctx.stroke();
       drawBall(toX(q.ballX), groundY - 0.36 * s, 0.16 * s);
+      if (curF > 0.01){
+        var fl = curF / 5.96 * 55;
+        arrow(toX(q.ballX), groundY - 1.1 * s, fl, 0, '#f97316', 'F₁');
+        arrow(toX(q.gunX) - 0.4 * s, groundY - 1.1 * s, -fl, 0, '#f97316', 'F₂');
+      }
+      arrow(toX(q.ballX) + 0.3 * s, groundY - 1.55 * s, q.ballV * 12, 0, '#3b82f6', 'v₁');
+      arrow(toX(q.gunX) - 0.3 * s, groundY - 1.55 * s, q.gunV * 12, 0, '#94a3b8', 'v₂');
     } else if (mode === 'boats'){
       var b = st.boats;
-      drawBoat(toX(b.x1), groundY - 6, '#8b5cf6');
-      drawBoat(toX(b.x2), groundY - 6, '#ec4899');
+      drawBoat(toX(b.x1), groundY - 6, '#8b5cf6', 1, Date.now() / 600);
+      drawBoat(toX(b.x2), groundY - 6, '#ec4899', -1, Date.now() / 600 + 2);
+      if (curF > 0.01){
+        var fl = curF / 6.28 * 55;
+        arrow(toX(b.x1), groundY - 1.35 * s, -fl, 0, '#f97316', 'F₁');
+        arrow(toX(b.x2), groundY - 1.35 * s, fl, 0, '#f97316', 'F₂');
+      }
+      arrow(toX(b.x1), groundY - 1.8 * s, b.v1 * 20, 0, '#a78bfa', 'v₁');
+      arrow(toX(b.x2), groundY - 1.8 * s, b.v2 * 20, 0, '#f472b6', 'v₂');
     }
+    drawGraph();
+  }
+
+  function drawGraph(){
+    var g = document.getElementById('graph');
+    var gx = g.getContext('2d');
+    var w = g.width, h = g.height;
+    gx.clearRect(0, 0, w, h);
+    gx.fillStyle = '#0d1628'; gx.fillRect(0, 0, w, h);
+    if (hist.length < 2) return;
+    var t1 = hist[hist.length - 1].t, t0 = Math.max(0, t1 - 6);
+    var maxP = 1;
+    for (var i = 0; i < hist.length; i++){
+      if (hist[i].t < t0) continue;
+      maxP = Math.max(maxP, Math.abs(hist[i].p1), Math.abs(hist[i].p2));
+    }
+    var padL = 44, padR = 12, padT = 12, padB = 24;
+    function X(t){ return padL + (t - t0) / Math.max(0.001, t1 - t0) * (w - padL - padR); }
+    function Y(p){ return padT + (1 - (p + maxP) / (2 * maxP)) * (h - padT - padB); }
+    // сетка и нулевая линия
+    gx.strokeStyle = '#243352'; gx.lineWidth = 1;
+    for (var k = -1; k <= 1; k += 0.5){
+      gx.beginPath(); gx.moveTo(padL, Y(maxP * k)); gx.lineTo(w - padR, Y(maxP * k)); gx.stroke();
+    }
+    gx.strokeStyle = '#475569'; gx.lineWidth = 1.5;
+    gx.beginPath(); gx.moveTo(padL, Y(0)); gx.lineTo(w - padR, Y(0)); gx.stroke();
+    gx.fillStyle = '#94a3b8'; gx.font = '11px Nunito, sans-serif'; gx.textAlign = 'right';
+    gx.fillText(fmt(maxP), padL - 6, Y(maxP) + 4);
+    gx.fillText('0', padL - 6, Y(0) + 4);
+    gx.fillText(fmt(-maxP), padL - 6, Y(-maxP) + 4);
+    gx.textAlign = 'left';
+    gx.fillText('t: ' + fmt(Math.max(0, t1 - 6)) + '…' + fmt(t1) + ' с', padL + 2, h - 8);
+    function curve(color, get){
+      gx.strokeStyle = color; gx.lineWidth = 2.5;
+      gx.beginPath();
+      var started = false;
+      for (var i = 0; i < hist.length; i++){
+        var pt = hist[i];
+        if (pt.t < t0) continue;
+        var px = X(pt.t), py = Y(get(pt));
+        started ? gx.lineTo(px, py) : (gx.moveTo(px, py), started = true);
+      }
+      gx.stroke();
+    }
+    curve('#3b82f6', function(p){ return p.p1; });
+    curve('#22c55e', function(p){ return p.p2; });
   }
 
   // ===== UI =====
   var explanations = {
-    cart1: '<b>Опыт с одной тележкой (рис. 48):</b> к тележке прикреплена согнутая металлическая пластина, зафиксированная нитью. Пережигаем нить — пластина выпрямляется.<br><br><b>Результат:</b> тележка остаётся на месте. Пластина не действует на тележку — нет взаимодействия, нет и изменения скорости.',
-    cart2: '<b>Опыт с двумя тележками (рис. 49):</b> вплотную к пластине вторая тележка. Пережигаем нить — пластина толкает вторую тележку, но и первая приходит в движение.<br><br><b>Физика:</b> действие не может быть односторонним. Импульсы тележек равны по величине и противоположны по направлению (p₁ = −p₂), а скорости обратно пропорционально массам: чем больше груз, тем меньше скорость.',
-    shot: '<b>Выстрел из пружинного пистолета:</b> шарик и пистолет взаимодействуют. Шарик вылетает вперёд, а пистолет движется назад — это <b>отдача</b>.<br><br><b>Физика:</b> импульсы равны и противоположны. Лёгкий шарик получает большую скорость, тяжёлый пистолет — меньшую.',
-    boats: '<b>Взаимодействие лодок (рис. 51):</b> сидя в лодке, отталкиваются от лодки товарища — обе лодки приходят в движение в противоположные стороны.<br><br><b>Физика:</b> каждая лодка действует на другую. Импульсы равны и противоположны, скорости зависят от масс.'
+    cart1: '<b>Опыт с одной тележкой (рис. 48):</b> согнутая пластина-пружина зафиксирована нитью. Пережигаем нить — пружина выпрямляется.<br><br><b>Результат:</b> тележка остаётся на месте: пружина не действует на другое тело — <b>нет взаимодействия</b> и нет изменения скорости.',
+    cart2: '<b>Опыт с двумя тележками (рис. 49):</b> пружина толкает тележки <b>постепенно</b>, в течение ~0,5 с. Стрелки показывают силы: <b>F₁ = F₂</b> по величине и противоположны по направлению.<br><br><b>Физика:</b> импульсы p = m·v равны и противоположны (график: синяя и зелёная кривые зеркальны). Скорости обратно пропорционально массам. Колёса вращаются — тележки катятся, трение качения мало.',
+    shot: '<b>Выстрел:</b> пружина пистолета толкает шарик и пистолет с равными силами в разные стороны. Лёгкий шарик разгоняется сильнее — <b>отдача</b> пистолета медленнее.<br><br><b>Физика:</b> F₁ = F₂ (закон взаимодействия), импульсы равны: m₁v₁ = m₂v₂. Смотри график — кривые компенсируют друг друга.',
+    boats: '<b>Взаимодействие лодок (рис. 51):</b> отталкивание — это тоже постепенный толчок с равными силами. Обе лодки разъезжаются, сопротивление воды постепенно их останавливает.<br><br><b>Физика:</b> F₁ = F₂, импульсы равны и противоположны; скорость каждой лодки обратно пропорциональна её массе.'
   };
   var overlays = {
-    cart1: 'Нажми «Пережечь нить»',
-    cart2: 'Нажми «Пережечь нить» и смотри на обе тележки',
-    shot: 'Нажми «Выстрел»',
-    boats: 'Нажми «Оттолкнуться»'
+    cart1: 'Нажми «Пережечь нить» — пружина выпрямится',
+    cart2: 'Смотри на стрелки сил F₁ и F₂ во время толчка',
+    shot: 'Нажми «Выстрел» — равные силы в разные стороны',
+    boats: 'Нажми «Оттолкнуться» и следи за графиком импульсов'
   };
 
   function renderControls(){
@@ -333,27 +482,26 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
     if (mode === 'cart1'){
       st.cart1.thread = false;
     } else if (mode === 'cart2'){
-      st.cart2.thread = false;
+      if (!st.cart2.pushing && st.cart2.plate < 1){ st.cart2.thread = false; }
+      if (!st.cart2.pushing && !st.cart2.thread && st.cart2.pushT < SPR.cart2.T){
+        st.cart2.pushing = true;
+        st.cart2.plate = Math.max(st.cart2.plate, 0.15);
+      }
     } else if (mode === 'shot'){
       var s = st.shot;
-      if (!s.fired){
-        s.fired = true;
-        s.ballV = J_IMP / s.mb / 3;
-        s.gunV = -J_IMP / 1.5 / 3;
-      }
+      if (!s.pushing && s.pushT < SPR.shot.T) s.pushing = true;
     } else if (mode === 'boats'){
       var b = st.boats;
-      if (!b.pushed){
-        b.pushed = true;
-        b.v1 = -J_IMP / b.m1 / 2; b.v2 = J_IMP / b.m2 / 2;
-      }
+      if (!b.pushing && b.pushT < SPR.boats.T) b.pushing = true;
     }
   };
   window.resetMode = function(){
-    st.cart1 = { x: 5, v: 0, thread: true, plate: 0 };
-    st.cart2 = { x1: 5, x2: 7, v1: 0, v2: 0, m1: st.cart2.m1, m2: st.cart2.m2, thread: true, plate: 0, released: false, second: st.cart2.second };
-    st.shot = { gunX: 4, gunV: 0, ballX: 5.2, ballV: 0, mb: st.shot.mb, fired: false };
-    st.boats = { x1: 5, x2: 7, v1: 0, v2: 0, m1: st.boats.m1, m2: st.boats.m2, pushed: false };
+    simT = 0; hist = []; curF = 0;
+    wheelAngle1 = 0; wheelAngle2 = 0;
+    st.cart1 = { x: 4, v: 0, thread: true, plate: 0 };
+    st.cart2 = { x1: 4, x2: 6, v1: 0, v2: 0, m1: st.cart2.m1, m2: st.cart2.m2, thread: true, plate: 0, pushing: false, pushT: 0, second: st.cart2.second };
+    st.shot = { gunX: 3.5, gunV: 0, ballX: 4.7, ballV: 0, mb: st.shot.mb, pushing: false, pushT: 0 };
+    st.boats = { x1: 4, x2: 6, v1: 0, v2: 0, m1: st.boats.m1, m2: st.boats.m2, pushing: false, pushT: 0 };
     renderControls();
     updateReadout();
   };
@@ -378,6 +526,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   }
   window._step = step; window._st = st; window._updateReadout = updateReadout;
   window._getMode = function(){ return mode; };
+  window._getHist = function(){ return hist; }; window._getF = function(){ return curF; };
 
   resize();
   renderControls();

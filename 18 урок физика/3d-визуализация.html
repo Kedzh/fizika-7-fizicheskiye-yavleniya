@@ -12,7 +12,7 @@ body{font-family:'Nunito',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
 header{padding:20px 28px 12px;border-bottom:1px solid var(--border);background:linear-gradient(135deg,#0f1b33,#0b1220)}
 header h1{font-size:clamp(1.35rem,3vw,1.9rem);font-weight:800}
 header p{color:var(--muted);margin-top:2px}
-.layout{display:grid;grid-template-columns:1fr 360px;height:calc(100vh - 86px);min-height:520px}
+.layout{display:grid;grid-template-columns:1fr 380px;height:calc(100vh - 86px);min-height:520px}
 #viewport{position:relative;overflow:hidden}
 #viewport canvas{display:block}
 #viewport .overlay{position:absolute;left:14px;bottom:12px;font-size:.8rem;color:var(--muted);background:rgba(11,18,32,.7);padding:6px 12px;border-radius:8px;border:1px solid var(--border);pointer-events:none}
@@ -33,6 +33,9 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
 .stat{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px 8px;text-align:center}
 .stat .k{display:block;font-size:.72rem;color:var(--muted);margin-bottom:4px}
 .stat .v{display:block;font-size:1rem;font-weight:800;color:var(--yellow)}
+#graph{width:100%;height:150px;display:block;border:1px solid var(--border);border-radius:10px;margin-bottom:6px}
+.graph-legend{display:flex;gap:14px;font-size:.78rem;color:var(--muted);margin-bottom:14px;flex-wrap:wrap}
+.graph-legend .sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .explain{background:var(--panel2);border-left:4px solid var(--primary);border-radius:8px;padding:14px;font-size:.9rem;line-height:1.55}
 .explain b{color:var(--yellow)}
 #fallback{display:none;position:absolute;inset:0;padding:40px;background:var(--bg);font-size:1.1rem;line-height:1.6}
@@ -42,7 +45,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
 <body>
 <header>
   <h1>🧊 3D-визуализация опытов. §20. Взаимодействие тел</h1>
-  <p>Тележки с пластиной, выстрел и отдача, взаимодействие лодок — импульсы равны и противоположны</p>
+  <p>Пружина толкает тела, силы F₁ = F₂, импульсы равны и противоположны — в реальном времени</p>
 </header>
 <div class="layout">
   <div id="viewport">
@@ -57,6 +60,14 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
       <div class="stat"><span class="k">Импульс 1 (m·v)</span><span class="v" id="p1">0,00</span></div>
       <div class="stat"><span class="k">Импульс 2 (m·v)</span><span class="v" id="p2">0,00</span></div>
     </div>
+    <div class="ctl"><label>Импульсы тел во времени</label>
+      <canvas id="graph" width="640" height="300"></canvas>
+    </div>
+    <div class="graph-legend">
+      <span><span class="sw" style="background:#3b82f6"></span>p₁</span>
+      <span><span class="sw" style="background:#22c55e"></span>p₂</span>
+      <span><span class="sw" style="background:#f97316"></span>силы F₁ = F₂ — стрелками на сцене</span>
+    </div>
     <div class="explain" id="explain"></div>
   </aside>
 </div>
@@ -69,27 +80,81 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   var renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.VSMShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
   container.appendChild(renderer.domElement);
 
   var scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b1220);
-  scene.fog = new THREE.Fog(0x0b1220, 60, 180);
+  scene.background = new THREE.Color(0x141d2e);
+  scene.fog = new THREE.Fog(0x141d2e, 55, 170);
 
   var camera = new THREE.PerspectiveCamera(55, 1, 0.1, 500);
-  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-  var sun = new THREE.DirectionalLight(0xffffff, 0.95);
-  sun.position.set(-30, 45, 35); sun.castShadow = true;
+
+  // ===== свет =====
+  scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x22303f, 0.65));
+  var sun = new THREE.DirectionalLight(0xfff1dd, 1.05);
+  sun.position.set(-24, 38, 28); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -50; sun.shadow.camera.right = 50;
-  sun.shadow.camera.top = 40; sun.shadow.camera.bottom = -40; sun.shadow.camera.far = 200;
+  sun.shadow.camera.left = -40; sun.shadow.camera.right = 40;
+  sun.shadow.camera.top = 32; sun.shadow.camera.bottom = -32; sun.shadow.camera.far = 160;
+  sun.shadow.radius = 5; sun.shadow.blurSamples = 8; sun.shadow.bias = -0.0002;
   scene.add(sun);
+  var fill = new THREE.DirectionalLight(0x8fb3ff, 0.22);
+  fill.position.set(22, 16, -26); scene.add(fill);
 
-  var ground = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshStandardMaterial({ color: 0x0f1a2e, roughness: 1 }));
+  // ===== текстура дерева (процедурная) =====
+  function woodTexture(base, streak){
+    var c = document.createElement('canvas'); c.width = c.height = 256;
+    var x = c.getContext('2d');
+    x.fillStyle = base; x.fillRect(0, 0, 256, 256);
+    for (var i = 0; i < 70; i++){
+      x.strokeStyle = 'rgba(' + streak + ',' + (0.06 + Math.random() * 0.2) + ')';
+      x.lineWidth = 1 + Math.random() * 3.5;
+      x.beginPath();
+      var y0 = Math.random() * 256;
+      x.moveTo(0, y0);
+      for (var px = 0; px <= 256; px += 16) x.lineTo(px, y0 + Math.sin((px + y0) / 38) * 4 + (Math.random() - 0.5) * 3);
+      x.stroke();
+    }
+    var t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  }
+  var woodTex = woodTexture('#9a6633', '58,30,10');
+  woodTex.repeat.set(3, 1);
+
+  // ===== земля и стол =====
+  var ground = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshStandardMaterial({ color: 0x17223a, roughness: 0.95 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-  var grid = new THREE.GridHelper(120, 60, 0x2b3a55, 0x18233c); grid.position.y = 0.02; scene.add(grid);
+  var grid = new THREE.GridHelper(120, 60, 0x2b3a55, 0x1a2740); grid.position.y = 0.02; scene.add(grid);
 
-  // orbit camera
+  function roundedBox(w, d, h, r){
+    var shape = new THREE.Shape();
+    var x = -w / 2, y = -d / 2;
+    shape.moveTo(x + r, y);
+    shape.lineTo(x + w - r, y);
+    shape.quadraticCurveTo(x + w, y, x + w, y + r);
+    shape.lineTo(x + w, y + d - r);
+    shape.quadraticCurveTo(x + w, y + d, x + w - r, y + d);
+    shape.lineTo(x + r, y + d);
+    shape.quadraticCurveTo(x, y + d, x, y + d - r);
+    shape.lineTo(x, y + r);
+    shape.quadraticCurveTo(x, y, x + r, y);
+    var geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2, curveSegments: 6 });
+    geo.rotateX(-Math.PI / 2);
+    return geo;
+  }
+
+  var table = new THREE.Mesh(roundedBox(30, 10, 0.5, 0.4), new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.65, metalness: 0.05 }));
+  table.position.set(3, -0.5, 0); table.receiveShadow = true; table.castShadow = true; scene.add(table);
+
+  // вода (для лодок)
+  var water = new THREE.Mesh(new THREE.BoxGeometry(30, 0.35, 12), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.25, metalness: 0.15, transparent: true, opacity: 0.92 }));
+  water.position.set(3, -0.32, 0); water.receiveShadow = true; water.visible = false; scene.add(water);
+
+  // ===== орбита-камера =====
   var orbit = { theta: 0.9, phi: 1.05, dist: 26, target: new THREE.Vector3(2, 1.5, 0) };
   function applyCamera(){
     var sp = Math.sin(orbit.phi), cp = Math.cos(orbit.phi);
@@ -119,28 +184,33 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   }
   window.addEventListener('resize', resize); resize(); applyCamera();
 
-  // ===== мир =====
-  var world = new THREE.Group(); scene.add(world);
-
-  // стол
-  var table = new THREE.Mesh(new THREE.BoxGeometry(30, 0.5, 10), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 }));
-  table.position.set(3, -0.25, 0); table.receiveShadow = true; world.add(table);
-
-  // вода (для лодок)
-  var water = new THREE.Mesh(new THREE.BoxGeometry(30, 0.3, 12), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.35, metalness: 0.1 }));
-  water.position.set(3, -0.35, 0); water.receiveShadow = true; water.visible = false; world.add(water);
+  // ===== материалы =====
+  var matMetal = new THREE.MeshStandardMaterial({ color: 0x8b95a5, roughness: 0.35, metalness: 0.75 });
+  var matRubber = new THREE.MeshStandardMaterial({ color: 0x1c2331, roughness: 0.9, metalness: 0.05 });
+  var matHub = new THREE.MeshStandardMaterial({ color: 0xc0c8d4, roughness: 0.3, metalness: 0.8 });
 
   function cartMesh(color, withCargo){
     var g = new THREE.Group();
-    var body = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.7, 1.2), new THREE.MeshStandardMaterial({ color: color, roughness: 0.4, metalness: 0.1 }));
-    body.position.y = 0.62; body.castShadow = true; g.add(body);
+    var body = new THREE.Mesh(roundedBox(1.6, 1.2, 0.55, 0.18), new THREE.MeshStandardMaterial({ color: color, roughness: 0.42, metalness: 0.28 }));
+    body.position.y = 0.42; body.castShadow = true; body.receiveShadow = true; g.add(body);
     if (withCargo){
-      var cargo = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.55, 0.8), new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.7 }));
-      cargo.position.set(-0.25, 1.24, 0); cargo.castShadow = true; g.add(cargo);
+      var cargo = new THREE.Mesh(roundedBox(0.75, 0.85, 0.5, 0.1), new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.7 }));
+      cargo.position.set(-0.22, 1.0, 0); cargo.castShadow = true; g.add(cargo);
     }
+    g.userData.wheels = [];
     function wheel(x, z){
-      var w = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.18, 16), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 }));
-      w.rotation.x = Math.PI / 2; w.position.set(x, 0.28, z); w.castShadow = true; g.add(w);
+      var pivot = new THREE.Group();
+      pivot.position.set(x, 0.28, z);
+      var geo = new THREE.CylinderGeometry(0.28, 0.28, 0.18, 22);
+      geo.rotateX(Math.PI / 2);
+      var w = new THREE.Mesh(geo, matRubber);
+      w.castShadow = true; pivot.add(w);
+      var hubGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.2, 12);
+      hubGeo.rotateX(Math.PI / 2);
+      var hub = new THREE.Mesh(hubGeo, matHub);
+      pivot.add(hub);
+      g.add(pivot);
+      g.userData.wheels.push(w);
     }
     wheel(0.5, 0.62); wheel(0.5, -0.62); wheel(-0.5, 0.62); wheel(-0.5, -0.62);
     return g;
@@ -148,60 +218,100 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
 
   function boatMesh(color){
     var g = new THREE.Group();
-    var hull = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 1.1), new THREE.MeshStandardMaterial({ color: color, roughness: 0.5 }));
-    hull.position.y = 0.32; hull.castShadow = true; g.add(hull);
-    var bow = new THREE.Mesh(new THREE.ConeGeometry(0.58, 1.0, 4), new THREE.MeshStandardMaterial({ color: color, roughness: 0.5 }));
+    var hull = new THREE.Mesh(roundedBox(2.4, 1.15, 0.5, 0.3), new THREE.MeshStandardMaterial({ color: color, roughness: 0.5, metalness: 0.1 }));
+    hull.position.y = 0.3; hull.castShadow = true; hull.receiveShadow = true; g.add(hull);
+    var bow = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.0, 4), new THREE.MeshStandardMaterial({ color: color, roughness: 0.5 }));
     bow.rotation.z = -Math.PI / 2; bow.rotation.y = Math.PI / 4;
-    bow.position.set(1.55, 0.32, 0); bow.castShadow = true; g.add(bow);
-    var head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 }));
-    head.position.set(-0.2, 1.25, 0); head.castShadow = true; g.add(head);
-    var torso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.62, 10), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 }));
-    torso.position.set(-0.2, 0.85, 0); torso.castShadow = true; g.add(torso);
+    bow.position.set(1.7, 0.3, 0); bow.castShadow = true; g.add(bow);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 14), new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 }));
+    head.position.set(-0.2, 1.32, 0); head.castShadow = true; g.add(head);
+    var torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.24, 0.66, 14), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 }));
+    torso.position.set(-0.2, 0.88, 0); torso.castShadow = true; g.add(torso);
+    var armGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.5, 8);
+    var arm1 = new THREE.Mesh(armGeo, new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 }));
+    arm1.position.set(-0.2, 1.02, 0.3); arm1.rotation.x = 0.7; arm1.castShadow = true; g.add(arm1);
+    var arm2 = arm1.clone(); arm2.position.z = -0.3; arm2.rotation.x = -0.7; g.add(arm2);
     return g;
   }
 
   // ===== объекты режимов =====
-  var cart1 = cartMesh(0x3b82f6, true), cart2 = cartMesh(0x22c55e, true);
-  var plate = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 1.0), new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 }));
+  var world = new THREE.Group(); scene.add(world);
+
+  var cart1 = cartMesh(0x2f6fe0, true), cart2 = cartMesh(0x22c55e, true);
+  world.add(cart1); world.add(cart2);
+
+  // пружина (витая) между тележками
+  var springGroup = new THREE.Group(); world.add(springGroup);
+  var springMeshes = [];
+  for (var si = 0; si < 7; si++){
+    var tor = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.055, 8, 22), matMetal);
+    tor.rotation.y = Math.PI / 2;
+    springGroup.add(tor);
+    springMeshes.push(tor);
+  }
   var thread = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.9, 6), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
   thread.rotation.z = Math.PI / 2;
-  world.add(cart1); world.add(cart2); world.add(plate); world.add(thread);
+  world.add(thread);
 
   var gunGroup = new THREE.Group(); world.add(gunGroup);
-  var gunBody = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.7, 0.9), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.5, metalness: 0.3 }));
-  gunBody.position.y = 0.65; gunBody.castShadow = true; gunGroup.add(gunBody);
-  var barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.4, 12), new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.4, metalness: 0.4 }));
-  barrel.rotation.z = Math.PI / 2; barrel.position.set(1.4, 0.72, 0); barrel.castShadow = true; gunGroup.add(barrel);
-  var ball = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.35 }));
+  var gunBody = new THREE.Mesh(roundedBox(1.9, 0.95, 0.65, 0.16), matMetal);
+  gunBody.position.y = 0.55; gunBody.castShadow = true; gunBody.receiveShadow = true; gunGroup.add(gunBody);
+  var grip = new THREE.Mesh(roundedBox(0.55, 0.5, 0.75, 0.12), new THREE.MeshStandardMaterial({ color: 0x5a3d23, roughness: 0.65 }));
+  grip.position.set(-0.55, 0.62, 0); grip.castShadow = true; gunGroup.add(grip);
+  var barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.5, 18), matMetal);
+  barrel.rotation.z = Math.PI / 2; barrel.position.set(1.55, 0.72, 0); barrel.castShadow = true; gunGroup.add(barrel);
+  var ball = new THREE.Mesh(new THREE.SphereGeometry(0.26, 22, 16), new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.28, metalness: 0.55 }));
   ball.castShadow = true; world.add(ball);
 
   var boat1 = boatMesh(0x8b5cf6), boat2 = boatMesh(0xec4899);
   world.add(boat1); world.add(boat2);
 
+  // ===== стрелки сил и скоростей =====
+  function makeArrow(color){
+    var a = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 0), 1, color, 0.42, 0.24);
+    a.visible = false; world.add(a); return a;
+  }
+  var fArrow1 = makeArrow(0xf97316), fArrow2 = makeArrow(0xf97316);
+  var vArrow1 = makeArrow(0x60a5fa), vArrow2 = makeArrow(0x4ade80);
+
   // ===== состояние =====
   var mode = 'carts';
-  var J_IMP = 6;
+  var simT = 0, hist = [], curF = 0;
   var sim = {
-    carts: { x1: -2, x2: 2, v1: 0, v2: 0, m1: 1, m2: 1, released: false, second: true },
-    shot:  { gunX: -3, gunV: 0, ballX: -1.2, ballV: 0, mb: 0.3, fired: false },
-    boats: { x1: -3, x2: 1.5, v1: 0, v2: 0, m1: 1, m2: 1, pushed: false }
+    carts: { x1: -1, x2: 1, v1: 0, v2: 0, m1: 1, m2: 1, pushing: false, pushT: 0, second: true },
+    shot:  { gunX: -3, gunV: 0, ballX: -1.2, ballV: 0, mb: 0.3, pushing: false, pushT: 0 },
+    boats: { x1: -3, x2: 1.5, v1: 0, v2: 0, m1: 1, m2: 1, pushing: false, pushT: 0 }
   };
-
+  var SPR = {
+    carts: { J: 3.0, T: 0.5 },
+    shot:  { J: 2.0, T: 0.35 },
+    boats: { J: 2.73, T: 0.5 }
+  };
   function fmt(x){ return x.toFixed(2).replace('.', ','); }
   function sgn(x){ return x < 0 ? -1 : 1; }
+  function springF(k){
+    var s = SPR[k], T = s.T;
+    var t = k === 'carts' ? sim.carts.pushT : k === 'shot' ? sim.shot.pushT : sim.boats.pushT;
+    return (Math.PI * s.J) / (2 * T) * Math.sin(Math.PI * Math.min(t, T) / T);
+  }
 
   function placeObjects(){
     var c = sim.carts, s = sim.shot, b = sim.boats;
     cart1.position.set(c.x1, 0, 0);
     cart2.position.set(c.x2, 0, 0);
-    cart2.visible = (mode === 'carts') && c.second;
-    plate.visible = mode === 'carts';
-    thread.visible = mode === 'carts' && !c.released;
-    var openK = c.released ? Math.min(1, (Date.now() - c.relT) / 300) : 0;
-    plate.position.set(c.x1 + 0.9 + openK * 0.7, 0.72, 0);
-    plate.rotation.z = -openK * 1.2;
-    thread.position.set(c.x1 + 1.5, 0.72, 0);
     cart1.visible = mode === 'carts';
+    cart2.visible = mode === 'carts' && c.second;
+
+    // пружина: вытягивается при толчке
+    springGroup.visible = mode === 'carts';
+    thread.visible = mode === 'carts' && c.pushT === 0 && !c.pushing;
+    var ext = Math.min(1, c.pushT / SPR.carts.T);
+    var baseX = c.x1 + 0.85, coilLen = 0.35 + ext * 0.55;
+    springGroup.position.set(baseX + coilLen / 2, 0.78, 0);
+    springMeshes.forEach(function(tor, i){
+      tor.position.x = -coilLen / 2 + coilLen * (i / (springMeshes.length - 1));
+    });
+    thread.position.set(c.x1 + 1.2, 0.78, 0);
 
     gunGroup.visible = mode === 'shot';
     ball.visible = mode === 'shot';
@@ -216,52 +326,165 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
     table.visible = mode !== 'boats';
     water.visible = mode === 'boats';
     orbit.target.set(mode === 'boats' ? 0 : 1, 1.2, 0);
+
+    // стрелки
+    function setArrow(a, x, y, dir, len, vis){
+      a.visible = vis && len > 0.05;
+      if (!a.visible) return;
+      a.position.set(x, y, 0);
+      a.setDirection(new THREE.Vector3(dir, 0, 0));
+      a.setLength(len, Math.min(0.45, len * 0.32), Math.min(0.26, len * 0.2));
+    }
+    if (mode === 'carts'){
+      var fl = curF / (Math.PI * SPR.carts.J / (2 * SPR.carts.T)) * 2.2;
+      setArrow(fArrow1, c.x1, 2.35, -1, fl, c.second);
+      setArrow(fArrow2, c.x2, 2.35, 1, fl, c.second);
+      setArrow(vArrow1, c.x1, 1.75, sgn(c.v1), Math.abs(c.v1) * 0.55, true);
+      setArrow(vArrow2, c.x2, 1.75, sgn(c.v2), Math.abs(c.v2) * 0.55, c.second);
+    } else if (mode === 'shot'){
+      var fl2 = curF / (Math.PI * SPR.shot.J / (2 * SPR.shot.T)) * 2.2;
+      setArrow(fArrow1, s.ballX, 2.1, 1, fl2, true);
+      setArrow(fArrow2, s.gunX, 2.1, -1, fl2, true);
+      setArrow(vArrow1, s.ballX, 1.55, sgn(s.ballV), Math.abs(s.ballV) * 0.28, true);
+      setArrow(vArrow2, s.gunX, 1.55, sgn(s.gunV), Math.abs(s.gunV) * 0.28, true);
+    } else if (mode === 'boats'){
+      var fl3 = curF / (Math.PI * SPR.boats.J / (2 * SPR.boats.T)) * 2.2;
+      setArrow(fArrow1, b.x1, 2.1, -1, fl3, true);
+      setArrow(fArrow2, b.x2, 2.1, 1, fl3, true);
+      setArrow(vArrow1, b.x1, 1.55, sgn(b.v1), Math.abs(b.v1) * 0.55, true);
+      setArrow(vArrow2, b.x2, 1.55, sgn(b.v2), Math.abs(b.v2) * 0.55, true);
+    }
   }
 
   // ===== физика =====
   function step(dt){
+    simT += dt;
+    curF = 0;
     if (mode === 'carts'){
       var c = sim.carts;
-      if (c.released){
-        [1, 2].forEach(function(k){
-          var v = k === 1 ? c.v1 : c.v2;
-          if (v !== 0){ v -= sgn(v) * 0.6 * dt; if (Math.abs(v) < 0.03) v = 0; }
-          if (k === 1){ c.v1 = v; c.x1 += v * dt; } else { c.v2 = v; c.x2 += v * dt; }
-        });
+      if (c.pushing){
+        c.pushT += dt;
+        var F = springF('carts');
+        curF = F;
+        if (c.second){
+          c.v1 -= F / c.m1 * dt;
+          c.v2 += F / c.m2 * dt;
+        }
+        if (c.pushT >= SPR.carts.T) c.pushing = false;
       }
+      [1, 2].forEach(function(k){
+        var v = k === 1 ? c.v1 : c.v2;
+        if (v !== 0){ v -= sgn(v) * 0.25 * dt; if (Math.abs(v) < 0.03) v = 0; }
+        if (k === 1){ c.v1 = v; c.x1 += v * dt; } else { c.v2 = v; c.x2 += v * dt; }
+      });
+      // качение колёс
+      [cart1, cart2].forEach(function(cm, idx){
+        var v = idx === 0 ? c.v1 : c.v2;
+        var w = (idx === 0 ? c.x1 : c.x2) * 0 + v / 0.28 * dt;
+        cm.userData.wheels.forEach(function(wm){ wm.rotation.z -= w; });
+      });
     } else if (mode === 'shot'){
       var s = sim.shot;
-      if (s.fired){
-        if (s.ballV !== 0){ s.ballV -= sgn(s.ballV) * 0.08 * dt; if (Math.abs(s.ballV) < 0.02) s.ballV = 0; }
-        if (s.gunV !== 0){ s.gunV -= sgn(s.gunV) * 0.3 * dt; if (Math.abs(s.gunV) < 0.02) s.gunV = 0; }
-        s.ballX += s.ballV * dt;
-        s.gunX += s.gunV * dt;
+      if (s.pushing){
+        s.pushT += dt;
+        var F = springF('shot');
+        curF = F;
+        s.ballV += F / s.mb * dt;
+        s.gunV -= F / 1.5 * dt;
+        if (s.pushT >= SPR.shot.T) s.pushing = false;
       }
+      if (s.ballV !== 0){ s.ballV -= sgn(s.ballV) * 0.05 * dt; if (Math.abs(s.ballV) < 0.02) s.ballV = 0; }
+      if (s.gunV !== 0){ s.gunV -= sgn(s.gunV) * 0.2 * dt; if (Math.abs(s.gunV) < 0.02) s.gunV = 0; }
+      s.ballX += s.ballV * dt;
+      s.gunX += s.gunV * dt;
     } else if (mode === 'boats'){
       var b = sim.boats;
-      if (b.pushed){
-        [1, 2].forEach(function(k){
-          var v = k === 1 ? b.v1 : b.v2;
-          if (v !== 0){ v -= sgn(v) * 0.45 * dt; if (Math.abs(v) < 0.03) v = 0; }
-          if (k === 1){ b.v1 = v; b.x1 += v * dt; } else { b.v2 = v; b.x2 += v * dt; }
-        });
+      if (b.pushing){
+        b.pushT += dt;
+        var F = springF('boats');
+        curF = F;
+        b.v1 -= F / b.m1 * dt;
+        b.v2 += F / b.m2 * dt;
+        if (b.pushT >= SPR.boats.T) b.pushing = false;
       }
+      [1, 2].forEach(function(k){
+        var v = k === 1 ? b.v1 : b.v2;
+        if (v !== 0){ v -= 0.5 * v * dt; if (Math.abs(v) < 0.03) v = 0; }
+        if (k === 1){ b.v1 = v; b.x1 += v * dt; } else { b.v2 = v; b.x2 += v * dt; }
+      });
     }
+    recordHist();
     placeObjects();
+  }
+
+  function currentPM(){
+    if (mode === 'carts') return [sim.carts.m1 * sim.carts.v1, sim.carts.m2 * sim.carts.v2];
+    if (mode === 'shot') return [sim.shot.mb * sim.shot.ballV, 1.5 * sim.shot.gunV];
+    return [sim.boats.m1 * sim.boats.v1, sim.boats.m2 * sim.boats.v2];
+  }
+  function recordHist(){
+    var p = currentPM();
+    hist.push({ t: simT, p1: p[0], p2: p[1] });
+    while (hist.length > 900) hist.shift();
+  }
+
+  function drawGraph(){
+    var g = document.getElementById('graph');
+    if (!g) return;
+    var gx = g.getContext('2d');
+    var w = g.width, h = g.height;
+    gx.clearRect(0, 0, w, h);
+    gx.fillStyle = '#0d1628'; gx.fillRect(0, 0, w, h);
+    if (hist.length < 2) return;
+    var t1 = hist[hist.length - 1].t, t0 = Math.max(0, t1 - 6);
+    var maxP = 1;
+    for (var i = 0; i < hist.length; i++){
+      if (hist[i].t < t0) continue;
+      maxP = Math.max(maxP, Math.abs(hist[i].p1), Math.abs(hist[i].p2));
+    }
+    var padL = 44, padR = 12, padT = 12, padB = 24;
+    function X(t){ return padL + (t - t0) / Math.max(0.001, t1 - t0) * (w - padL - padR); }
+    function Y(p){ return padT + (1 - (p + maxP) / (2 * maxP)) * (h - padT - padB); }
+    gx.strokeStyle = '#243352'; gx.lineWidth = 1;
+    for (var k = -1; k <= 1; k += 0.5){
+      gx.beginPath(); gx.moveTo(padL, Y(maxP * k)); gx.lineTo(w - padR, Y(maxP * k)); gx.stroke();
+    }
+    gx.strokeStyle = '#475569'; gx.lineWidth = 1.5;
+    gx.beginPath(); gx.moveTo(padL, Y(0)); gx.lineTo(w - padR, Y(0)); gx.stroke();
+    gx.fillStyle = '#94a3b8'; gx.font = '11px Nunito, sans-serif'; gx.textAlign = 'right';
+    gx.fillText(fmt(maxP), padL - 6, Y(maxP) + 4);
+    gx.fillText('0', padL - 6, Y(0) + 4);
+    gx.fillText(fmt(-maxP), padL - 6, Y(-maxP) + 4);
+    gx.textAlign = 'left';
+    gx.fillText('t: ' + fmt(Math.max(0, t1 - 6)) + '…' + fmt(t1) + ' с', padL + 2, h - 8);
+    function curve(color, get){
+      gx.strokeStyle = color; gx.lineWidth = 2.5;
+      gx.beginPath();
+      var started = false;
+      for (var i = 0; i < hist.length; i++){
+        var pt = hist[i];
+        if (pt.t < t0) continue;
+        var px = X(pt.t), py = Y(get(pt));
+        started ? gx.lineTo(px, py) : (gx.moveTo(px, py), started = true);
+      }
+      gx.stroke();
+    }
+    curve('#3b82f6', function(p){ return p.p1; });
+    curve('#22c55e', function(p){ return p.p2; });
   }
 
   // ===== UI =====
   var explanations = {
-    carts: '<b>Опыты с тележками (рис. 48 и 49):</b> согнутая пластина на тележке зафиксирована нитью. Пережигаем нить — пластина выпрямляется.<br><br>Без второй тележки тележка остаётся на месте (нет взаимодействия). С второй тележкой обе разъезжаются: <b>импульсы равны и противоположны</b> (p₁ = −p₂), скорости обратно пропорционально массам.',
-    shot: '<b>Выстрел (отдача):</b> шарик и пистолет взаимодействуют при выстреле. Шарик вылетает вперёд, пистолет движется назад.<br><br><b>Физика:</b> суммарный импульс был нулевым и остаётся нулевым: m₁v₁ = −m₂v₂. Лёгкий шарик получает большую скорость, тяжёлый пистолет — меньшую.',
-    boats: '<b>Взаимодействие лодок (рис. 51):</b> отталкивание от лодки товарища приводит в движение обе лодки в противоположные стороны.<br><br><b>Физика:</b> действие всегда взаимно. Импульсы равны и противоположны, скорость каждой лодки зависит от её массы.'
+    carts: '<b>Опыты с тележками (рис. 48 и 49):</b> пружина между тележками толкает их ~0,5 с — стрелки показывают <b>равные и противоположные силы F₁ = F₂</b>.<br><br>Без второй тележки взаимодействия нет и тележка остаётся на месте. С второй тележкой обе разъезжаются: импульсы равны (график: кривые зеркальны), скорости обратно пропорционально массам. Колёса вращаются — трение качения мало.',
+    shot: '<b>Выстрел (отдача):</b> пружина пистолета действует на шарик и пистолет с равными силами в разные стороны. Лёгкий шарик разгоняется сильнее.<br><br><b>Физика:</b> F₁ = F₂, суммарный импульс остаётся нулевым (график). Скорости обратно пропорционально массам.',
+    boats: '<b>Взаимодействие лодок (рис. 51):</b> отталкивание — толчок с равными силами. Обе лодки разъезжаются, сопротивление воды постепенно их останавливает.<br><br><b>Физика:</b> F₁ = F₂, импульсы равны и противоположны, скорость каждой лодки обратно пропорциональна её массе.'
   };
 
   function renderControls(){
     var c = document.getElementById('controls');
     var html = '<div class="ctl"><label>Режим опыта <b id="modeName"></b></label>'
       + '<select id="modeSel">'
-      + '<option value="carts">Тележки с пластиной (рис. 48–49)</option>'
+      + '<option value="carts">Тележки с пружиной (рис. 48–49)</option>'
       + '<option value="shot">Выстрел и отдача</option>'
       + '<option value="boats">Взаимодействие лодок (рис. 51)</option>'
       + '</select></div>';
@@ -327,32 +550,23 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   window._act = function(){
     if (mode === 'carts'){
       var c = sim.carts;
-      if (!c.released){
-        c.released = true; c.relT = Date.now();
-        if (c.second){ c.v1 = -J_IMP / c.m1 / 2; c.v2 = J_IMP / c.m2 / 2; }
-        else { c.v1 = 0; c.v2 = 0; }
-      }
+      if (!c.pushing && c.pushT < SPR.carts.T) c.pushing = true;
     } else if (mode === 'shot'){
       var s = sim.shot;
-      if (!s.fired){
-        s.fired = true;
-        s.ballV = J_IMP / s.mb / 3;
-        s.gunV = -J_IMP / 1.5 / 3;
-      }
+      if (!s.pushing && s.pushT < SPR.shot.T) s.pushing = true;
     } else {
       var b = sim.boats;
-      if (!b.pushed){
-        b.pushed = true;
-        b.v1 = -J_IMP / b.m1 / 2.2; b.v2 = J_IMP / b.m2 / 2.2;
-      }
+      if (!b.pushing && b.pushT < SPR.boats.T) b.pushing = true;
     }
   };
   window._reset = function(){
-    sim.carts = { x1: -2, x2: 2, v1: 0, v2: 0, m1: sim.carts.m1, m2: sim.carts.m2, released: false, second: sim.carts.second };
-    sim.shot = { gunX: -3, gunV: 0, ballX: -1.2, ballV: 0, mb: sim.shot.mb, fired: false };
-    sim.boats = { x1: -3, x2: 1.5, v1: 0, v2: 0, m1: sim.boats.m1, m2: sim.boats.m2, pushed: false };
+    simT = 0; hist = []; curF = 0;
+    sim.carts = { x1: -1, x2: 1, v1: 0, v2: 0, m1: sim.carts.m1, m2: sim.carts.m2, pushing: false, pushT: 0, second: sim.carts.second };
+    sim.shot = { gunX: -3, gunV: 0, ballX: -1.2, ballV: 0, mb: sim.shot.mb, pushing: false, pushT: 0 };
+    sim.boats = { x1: -3, x2: 1.5, v1: 0, v2: 0, m1: sim.boats.m1, m2: sim.boats.m2, pushing: false, pushT: 0 };
     placeObjects();
     updateReadout();
+    drawGraph();
   };
   function setMode(m){
     mode = m;
@@ -369,12 +583,14 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
     var dt = Math.min(0.033, (ts - last) / 1000); last = ts;
     step(dt);
     updateReadout();
+    drawGraph();
     renderer.render(scene, camera);
   }
 
   window._step = step; window._sim = sim; window._setMode = setMode;
   window._updateReadout = updateReadout;
   window._getMode = function(){ return mode; };
+  window._getHist = function(){ return hist; }; window._getF = function(){ return curF; };
 
   renderControls();
   window._reset();
