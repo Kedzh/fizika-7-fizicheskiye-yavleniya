@@ -105,11 +105,11 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   var mode = 'cart1';
   var simT = 0;
   var hist = []; // {t, p1, p2}
-  var wheelAngle1 = 0, wheelAngle2 = 0;
+  var wheelAngle1 = 0, wheelAngle2 = 0, shotBallAngle = 0;
   var st = {
     cart1: { x: 4, v: 0, thread: true, plate: 0 },
     cart2: { x1: 4, x2: 6, v1: 0, v2: 0, m1: 1, m2: 1, thread: true, plate: 0, pushing: false, pushT: 0, second: true },
-    shot:  { gunX: 3.5, gunV: 0, ballX: 4.7, ballV: 0, mb: 0.2, pushing: false, pushT: 0 },
+    shot:  { gunX: 3.5, gunV: 0, ballX: 5.55, ballV: 0, mb: 0.2, pushing: false, pushT: 0 },
     boats: { x1: 4, x2: 6, v1: 0, v2: 0, m1: 1, m2: 1, pushing: false, pushT: 0 }
   };
   // параметры пружины: импульс J, длительность толчка T
@@ -167,6 +167,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
       if (s.gunV !== 0){ s.gunV -= sgn(s.gunV) * 0.25 * dt; if (Math.abs(s.gunV) < 0.02) s.gunV = 0; }
       s.ballX += s.ballV * dt;
       s.gunX += s.gunV * dt;
+      shotBallAngle += s.ballV / 0.18 * dt;
     } else if (mode === 'boats'){
       var s = st.boats;
       if (s.pushing){
@@ -240,11 +241,19 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     ctx.setLineDash([]);
   }
-  function drawBall(x, y, r){
+  function drawBall(x, y, r, angle){
     var g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.2, x, y, r);
     g.addColorStop(0, '#93c5fd'); g.addColorStop(1, '#2563eb');
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    if (angle !== undefined){
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = Math.max(1.5, r * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(angle) * r * 0.85, y + Math.sin(angle) * r * 0.85);
+      ctx.stroke();
+    }
   }
   function drawBoat(x, y, color, mirror, bob, pushing){
     var s = mScale();
@@ -360,20 +369,57 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
       if (s2.second) arrow(toX(s2.x2) + 0.2 * s, groundY - 1.6 * s, s2.v2 * 22, 0, '#22c55e', 'v₂');
     } else if (mode === 'shot'){
       var q = st.shot;
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(toX(q.gunX) - 0.9 * s, groundY - 0.5 * s, 1.5 * s, 0.32 * s);
-      ctx.fillRect(toX(q.gunX) - 0.35 * s, groundY - 0.82 * s, 0.75 * s, 0.34 * s);
-      ctx.fillRect(toX(q.gunX) - 0.75 * s, groundY - 0.5 * s, 0.28 * s, 0.5 * s);
-      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = Math.max(2, 0.06 * s);
-      ctx.beginPath(); ctx.moveTo(toX(q.gunX) + 0.6 * s, groundY - 0.36 * s); ctx.lineTo(toX(q.gunX) + 1.15 * s, groundY - 0.36 * s); ctx.stroke();
-      drawBall(toX(q.ballX), groundY - 0.36 * s, 0.16 * s);
+      var rK2 = q.pushing ? Math.sin(Math.PI * Math.min(1, q.pushT / SPR.shot.T)) : 0;
+      ctx.save();
+      var pivX = toX(q.gunX) - 0.3 * s;
+      ctx.translate(pivX, groundY);
+      ctx.rotate(-rK2 * 0.05);
+      ctx.translate(-pivX, -groundY);
+      // силуэт пружинного пистолета (боковая проекция)
+      ctx.fillStyle = '#7c8798';
+      ctx.beginPath();
+      ctx.moveTo(toX(q.gunX) + 2.05 * s, groundY - 0.40 * s);
+      ctx.lineTo(toX(q.gunX) + 0.55 * s, groundY - 0.40 * s);
+      ctx.lineTo(toX(q.gunX) + 0.55 * s, groundY - 0.88 * s);
+      ctx.lineTo(toX(q.gunX) - 0.55 * s, groundY - 0.88 * s);
+      ctx.lineTo(toX(q.gunX) - 0.85 * s, groundY - 0.05 * s);
+      ctx.lineTo(toX(q.gunX) - 0.42 * s, groundY - 0.05 * s);
+      ctx.lineTo(toX(q.gunX) - 0.12 * s, groundY - 0.30 * s);
+      ctx.lineTo(toX(q.gunX) + 0.25 * s, groundY - 0.12 * s);
+      ctx.lineTo(toX(q.gunX) + 0.55 * s, groundY - 0.06 * s);
+      ctx.lineTo(toX(q.gunX) + 2.05 * s, groundY - 0.06 * s);
+      ctx.closePath();
+      ctx.fill();
+      // блик, накладка рукояти, кольцо дула
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillRect(toX(q.gunX) + 0.55 * s, groundY - 0.88 * s, 1.5 * s, 0.07 * s);
+      ctx.fillStyle = '#6b4522';
+      ctx.fillRect(toX(q.gunX) - 0.62 * s, groundY - 0.42 * s, 0.3 * s, 0.3 * s);
+      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = Math.max(2, 0.07 * s);
+      ctx.beginPath(); ctx.arc(toX(q.gunX) + 2.05 * s, groundY - 0.23 * s, 0.16 * s, 0, 7); ctx.stroke();
+      // пружина в стволе распрямляется и толкает шарик
+      var gext = Math.min(1, q.pushT / SPR.shot.T);
+      var gx0 = toX(q.gunX) + 0.75 * s, gx1 = gx0 + (0.95 + gext * 0.65) * s;
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = Math.max(2, 0.05 * s);
+      ctx.beginPath();
+      ctx.moveTo(gx0, groundY - 0.23 * s);
+      for (var i = 1; i <= 6; i++){
+        var t2 = i / 6;
+        ctx.lineTo(gx0 + (gx1 - gx0) * t2, groundY - 0.23 * s + (i % 2 ? -1 : 1) * 0.09 * s * (1 - gext * 0.4));
+      }
+      ctx.lineTo(gx1, groundY - 0.23 * s);
+      ctx.stroke();
+      ctx.restore();
+      // шарик катится по столу
+      drawBall(toX(q.ballX), groundY - 0.18 * s, 0.18 * s, shotBallAngle);
       if (curF > 0.01){
         var fl = curF / 5.96 * 55;
-        arrow(toX(q.ballX), groundY - 1.1 * s, fl, 0, '#f97316', 'F₁');
-        arrow(toX(q.gunX) - 0.4 * s, groundY - 1.1 * s, -fl, 0, '#f97316', 'F₂');
+        arrow(toX(q.ballX) + 0.4 * s, groundY - 1.25 * s, fl, 0, '#f97316', 'F₁');
+        arrow(toX(q.gunX) + 0.6 * s, groundY - 1.25 * s, -fl, 0, '#f97316', 'F₂');
       }
-      arrow(toX(q.ballX) + 0.3 * s, groundY - 1.55 * s, q.ballV * 12, 0, '#3b82f6', 'v₁');
-      arrow(toX(q.gunX) - 0.3 * s, groundY - 1.55 * s, q.gunV * 12, 0, '#94a3b8', 'v₂');
+      arrow(toX(q.ballX) + 0.3 * s, groundY - 1.7 * s, q.ballV * 12, 0, '#3b82f6', 'v₁');
+      arrow(toX(q.gunX) + 0.2 * s, groundY - 1.7 * s, q.gunV * 12, 0, '#94a3b8', 'v₂');
     } else if (mode === 'boats'){
       var b = st.boats;
       // кильватерные дорожки
@@ -450,7 +496,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   var explanations = {
     cart1: '<b>Опыт с одной тележкой (рис. 48):</b> согнутая пластина-пружина зафиксирована нитью. Пережигаем нить — пружина выпрямляется.<br><br><b>Результат:</b> тележка остаётся на месте: пружина не действует на другое тело — <b>нет взаимодействия</b> и нет изменения скорости.',
     cart2: '<b>Опыт с двумя тележками (рис. 49):</b> пружина толкает тележки <b>постепенно</b>, в течение ~0,5 с. Стрелки показывают силы: <b>F₁ = F₂</b> по величине и противоположны по направлению.<br><br><b>Физика:</b> импульсы p = m·v равны и противоположны (график: синяя и зелёная кривые зеркальны). Скорости обратно пропорционально массам. Колёса вращаются — тележки катятся, трение качения мало.',
-    shot: '<b>Выстрел:</b> пружина пистолета толкает шарик и пистолет с равными силами в разные стороны. Лёгкий шарик разгоняется сильнее — <b>отдача</b> пистолета медленнее.<br><br><b>Физика:</b> F₁ = F₂ (закон взаимодействия), импульсы равны: m₁v₁ = m₂v₂. Смотри график — кривые компенсируют друг друга.',
+    shot: '<b>Выстрел:</b> пружина в стволе распрямляется и толкает шарик, а пистолет отдаёт назад — ствол слегка подбрасывает вверх. Лёгкий шарик разгоняется сильнее, тяжёлый пистолет медленнее.<br><br><b>Физика:</b> F₁ = F₂ (силы равны и противоположны), импульсы равны: m₁v₁ = m₂v₂. Смотри график — кривые компенсируют друг друга.',
     boats: '<b>Взаимодействие лодок (рис. 51):</b> отталкивание — это тоже постепенный толчок с равными силами. Обе лодки разъезжаются, сопротивление воды постепенно их останавливает.<br><br><b>Физика:</b> F₁ = F₂, импульсы равны и противоположны; скорость каждой лодки обратно пропорциональна её массе.'
   };
   var overlays = {
@@ -541,10 +587,10 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   };
   window.resetMode = function(){
     simT = 0; hist = []; curF = 0;
-    wheelAngle1 = 0; wheelAngle2 = 0;
+    wheelAngle1 = 0; wheelAngle2 = 0; shotBallAngle = 0;
     st.cart1 = { x: 4, v: 0, thread: true, plate: 0 };
     st.cart2 = { x1: 4, x2: 6, v1: 0, v2: 0, m1: st.cart2.m1, m2: st.cart2.m2, thread: true, plate: 0, pushing: false, pushT: 0, second: st.cart2.second };
-    st.shot = { gunX: 3.5, gunV: 0, ballX: 4.7, ballV: 0, mb: st.shot.mb, pushing: false, pushT: 0 };
+    st.shot = { gunX: 3.5, gunV: 0, ballX: 5.55, ballV: 0, mb: st.shot.mb, pushing: false, pushT: 0 };
     st.boats = { x1: 4, x2: 6, v1: 0, v2: 0, m1: st.boats.m1, m2: st.boats.m2, pushing: false, pushT: 0 };
     renderControls();
     updateReadout();

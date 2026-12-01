@@ -297,14 +297,40 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   thread.rotation.z = Math.PI / 2;
   world.add(thread);
 
+  // пружинный пистолет: силуэт, ствол с пружиной, рукоять
   var gunGroup = new THREE.Group(); world.add(gunGroup);
-  var gunBody = new THREE.Mesh(roundedBox(1.9, 0.95, 0.65, 0.16), matMetal);
-  gunBody.position.y = 0.55; gunBody.castShadow = true; gunBody.receiveShadow = true; gunGroup.add(gunBody);
-  var grip = new THREE.Mesh(roundedBox(0.55, 0.5, 0.75, 0.12), new THREE.MeshStandardMaterial({ color: 0x5a3d23, roughness: 0.65 }));
-  grip.position.set(-0.55, 0.62, 0); grip.castShadow = true; gunGroup.add(grip);
-  var barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.5, 18), matMetal);
-  barrel.rotation.z = Math.PI / 2; barrel.position.set(1.55, 0.72, 0); barrel.castShadow = true; gunGroup.add(barrel);
-  var ball = new THREE.Mesh(new THREE.SphereGeometry(0.26, 22, 16), new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.28, metalness: 0.55 }));
+  var gunShape = new THREE.Shape();
+  gunShape.moveTo(2.05, 0.40);
+  gunShape.lineTo(0.55, 0.40);
+  gunShape.lineTo(0.55, 0.88);
+  gunShape.lineTo(-0.55, 0.88);
+  gunShape.lineTo(-0.85, 0.05);
+  gunShape.lineTo(-0.42, 0.05);
+  gunShape.lineTo(-0.12, 0.30);
+  gunShape.lineTo(0.25, 0.12);
+  gunShape.lineTo(0.55, 0.06);
+  gunShape.lineTo(2.05, 0.06);
+  gunShape.closePath();
+  var gunGeo = new THREE.ExtrudeGeometry(gunShape, { depth: 0.34, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2, curveSegments: 4 });
+  gunGeo.translate(0, 0, -0.17);
+  var gunBody = new THREE.Mesh(gunGeo, matMetal);
+  gunBody.castShadow = true; gunBody.receiveShadow = true; gunGroup.add(gunBody);
+  // накладки на рукояти (дерево)
+  var gripPanel = new THREE.Mesh(roundedBox(0.42, 0.34, 0.42, 0.08), new THREE.MeshStandardMaterial({ color: 0x5a3d23, roughness: 0.65 }));
+  gripPanel.position.set(-0.55, 0.28, 0); gripPanel.rotation.z = 0.55; gripPanel.castShadow = true; gunGroup.add(gripPanel);
+  // кольцо дула
+  var muzzle = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.04, 10, 22), matMetal);
+  muzzle.rotation.y = Math.PI / 2; muzzle.position.set(2.05, 0.23, 0); gunGroup.add(muzzle);
+  // пружина в стволе — она толкает шарик
+  var gunSpring = new THREE.Group(); gunGroup.add(gunSpring);
+  var gunCoils = [];
+  for (var gi = 0; gi < 6; gi++){
+    var gtor = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.03, 8, 18), matMetal);
+    gtor.rotation.y = Math.PI / 2;
+    gunSpring.add(gtor);
+    gunCoils.push(gtor);
+  }
+  var ball = new THREE.Mesh(new THREE.SphereGeometry(0.18, 22, 16), new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.28, metalness: 0.55 }));
   ball.castShadow = true; world.add(ball);
 
   var boat1 = boatMesh(0x8b5cf6), boat2 = boatMesh(0xec4899);
@@ -323,7 +349,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   var simT = 0, hist = [], curF = 0;
   var sim = {
     carts: { x1: -1, x2: 1, v1: 0, v2: 0, m1: 1, m2: 1, pushing: false, pushT: 0, second: true },
-    shot:  { gunX: -3, gunV: 0, ballX: -1.2, ballV: 0, mb: 0.3, pushing: false, pushT: 0 },
+    shot:  { gunX: -3, gunV: 0, ballX: -0.95, ballV: 0, mb: 0.3, pushing: false, pushT: 0 },
     boats: { x1: -2.2, x2: 2.2, v1: 0, v2: 0, m1: 1, m2: 1, pushing: false, pushT: 0 }
   };
   var SPR = {
@@ -360,7 +386,17 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
     gunGroup.visible = mode === 'shot';
     ball.visible = mode === 'shot';
     gunGroup.position.set(s.gunX, 0, 0);
-    ball.position.set(s.ballX, 0.72, 0);
+    // отдача: ствол слегка подбрасывает вверх во время выстрела
+    var rK = s.pushing ? Math.sin(Math.PI * Math.min(1, s.pushT / SPR.shot.T)) : 0;
+    gunGroup.rotation.z = rK * 0.09;
+    ball.position.set(s.ballX, 0.18, 0);
+    // пружина в стволе распрямляется и толкает шарик
+    var gext = Math.min(1, s.pushT / SPR.shot.T);
+    var gLen = 0.95 + gext * 0.65;
+    gunSpring.position.set(0.75 + gLen / 2, 0.23, 0);
+    gunCoils.forEach(function(gtor, i){
+      gtor.position.x = -gLen / 2 + gLen * (i / (gunCoils.length - 1));
+    });
 
     boat1.visible = mode === 'boats';
     boat2.visible = mode === 'boats';
@@ -463,6 +499,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
       if (s.gunV !== 0){ s.gunV -= sgn(s.gunV) * 0.2 * dt; if (Math.abs(s.gunV) < 0.02) s.gunV = 0; }
       s.ballX += s.ballV * dt;
       s.gunX += s.gunV * dt;
+      ball.rotation.z -= s.ballV / 0.18 * dt; // шарик катится
     } else if (mode === 'boats'){
       var b = sim.boats;
       if (b.pushing){
@@ -543,7 +580,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   // ===== UI =====
   var explanations = {
     carts: '<b>Опыты с тележками (рис. 48 и 49):</b> пружина между тележками толкает их ~0,5 с — стрелки показывают <b>равные и противоположные силы F₁ = F₂</b>.<br><br>Без второй тележки взаимодействия нет и тележка остаётся на месте. С второй тележкой обе разъезжаются: импульсы равны (график: кривые зеркальны), скорости обратно пропорционально массам. Колёса вращаются — трение качения мало.',
-    shot: '<b>Выстрел (отдача):</b> пружина пистолета действует на шарик и пистолет с равными силами в разные стороны. Лёгкий шарик разгоняется сильнее.<br><br><b>Физика:</b> F₁ = F₂, суммарный импульс остаётся нулевым (график). Скорости обратно пропорционально массам.',
+    shot: '<b>Выстрел (отдача):</b> пружина в стволе распрямляется и толкает шарик, пистолет отдаёт назад, ствол слегка подбрасывает. Шарик катится по столу, пистолет скользит в противоположную сторону.<br><br><b>Физика:</b> F₁ = F₂, суммарный импульс остаётся нулевым (график). Скорости обратно пропорционально массам.',
     boats: '<b>Взаимодействие лодок (рис. 51):</b> отталкивание — толчок с равными силами. Обе лодки разъезжаются, сопротивление воды постепенно их останавливает.<br><br><b>Физика:</b> F₁ = F₂, импульсы равны и противоположны, скорость каждой лодки обратно пропорциональна её массе.'
   };
 
@@ -629,7 +666,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   window._reset = function(){
     simT = 0; hist = []; curF = 0;
     sim.carts = { x1: -1, x2: 1, v1: 0, v2: 0, m1: sim.carts.m1, m2: sim.carts.m2, pushing: false, pushT: 0, second: sim.carts.second };
-    sim.shot = { gunX: -3, gunV: 0, ballX: -1.2, ballV: 0, mb: sim.shot.mb, pushing: false, pushT: 0 };
+    sim.shot = { gunX: -3, gunV: 0, ballX: -0.95, ballV: 0, mb: sim.shot.mb, pushing: false, pushT: 0 };
     sim.boats = { x1: -2.2, x2: 2.2, v1: 0, v2: 0, m1: sim.boats.m1, m2: sim.boats.m2, pushing: false, pushT: 0 };
     placeObjects();
     updateReadout();
