@@ -297,7 +297,7 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
       });
       orbit.target.set(0, 1.2, 0);
     } else {
-      beamPivot.rotation.z = bal.angle;
+      beamPivot.rotation.z = -bal.angle;
       needle.rotation.z = -bal.angle * 1.25;
       bodyMesh.visible = mode === 'balance';
       cartOnL.visible = mode === 'cartsPan';
