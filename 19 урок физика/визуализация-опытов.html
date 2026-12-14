@@ -47,8 +47,9 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   <p>Сравнение масс через взаимодействие и взвешивание на рычажных весах</p>
 </header>
 <div class="tabs">
-  <button class="tab active" onclick="setMode('carts')">🛷 Сравнение масс тележками</button>
-  <button class="tab" onclick="setMode('balance')">⚖️ Рычажные весы</button>
+  <button class="tab active" onclick="setMode('cartsPan')">⚖️ Тележки на чашах весов</button>
+  <button class="tab" onclick="setMode('balance')">⚖️ Взвешивание разновесами</button>
+  <button class="tab" onclick="setMode('carts')">🛷 Сравнение взаимодействием</button>
 </div>
 <div class="layout">
   <div id="viewport">
@@ -83,9 +84,10 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   function sgn(x){ return x < 0 ? -1 : 1; }
 
   // ===== состояние =====
-  var mode = 'carts';
+  var mode = 'cartsPan';
   var simT = 0;
   var carts = { x1: 3, x2: 5.2, v1: 0, v2: 0, m1: 1, m2: 2, pushing: false, pushT: 0, dv1: 0, dv2: 0 };
+  var pan = { m1: 1.5, m2: 1.5 }; // тележки на чашах (опыт §22)
   var bal = {
     angle: 0, angVel: 0,
     mL: 2.5,        // масса тела (неизвестна «ученику»)
@@ -121,8 +123,13 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
       });
     } else {
       // рычажные весы: пружинно-демпфированный поворот коромысла
-      var mR = bal.weights.reduce(function(a, w){ return a + w.m; }, 0);
-      var target = Math.max(-0.45, Math.min(0.45, (mR - bal.mL) * 0.28));
+      var target;
+      if (mode === 'cartsPan'){
+        target = Math.max(-0.45, Math.min(0.45, (pan.m2 - pan.m1) * 0.28));
+      } else {
+        var mR = bal.weights.reduce(function(a, w){ return a + w.m; }, 0);
+        target = Math.max(-0.45, Math.min(0.45, (mR - bal.mL) * 0.28));
+      }
       bal.angVel += (target - bal.angle) * 10 * dt;
       bal.angVel -= bal.angVel * 4.2 * dt;
       bal.angle += bal.angVel * dt;
@@ -217,25 +224,33 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
     ctx.rotate(bal.angle);
     ctx.fillStyle = '#8b5cf6';
     ctx.fillRect(-half, -0.11 * s, 2 * half, 0.22 * s);
-    // чаша-лево (тело)
-    drawPan(-half + 0.25 * s, 0.22 * s, '#3b82f6');
-    ctx.fillStyle = '#64748b';
-    roundRect(-half + 0.02 * s, 0.3 * s, 0.5 * s, 0.38 * s, 0.07 * s);
-    ctx.fill();
-    ctx.font = '700 ' + Math.round(0.22 * s) + 'px Nunito, sans-serif';
-    ctx.fillStyle = '#93c5fd'; ctx.textAlign = 'center';
-    ctx.fillText('тело', -half + 0.27 * s, 0.55 * s);
-    // чаша-право (гири)
-    drawPan(half - 0.25 * s, 0.22 * s, '#22c55e');
-    var wx = half - 0.75 * s;
-    bal.weights.forEach(function(w){
-      var hh = (0.18 + w.m * 0.14) * s, ww = (0.16 + w.m * 0.075) * s;
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(wx - ww / 2, 0.3 * s - hh, ww, hh);
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath(); ctx.arc(wx, 0.3 * s - hh, ww * 0.28, 0, 7); ctx.fill();
-      wx += ww + 0.07 * s;
-    });
+    // содержимое чаш
+    if (mode === 'cartsPan'){
+      drawPan(-half + 0.25 * s, 0.22 * s, '#3b82f6');
+      drawMiniCart(-half + 0.25 * s, 0.55 * s, '#3b82f6', 'm₁ = ' + fmt(pan.m1) + ' кг', s);
+      drawPan(half - 0.25 * s, 0.22 * s, '#22c55e');
+      drawMiniCart(half - 0.25 * s, 0.55 * s, '#22c55e', 'm₂ = ' + fmt(pan.m2) + ' кг', s);
+    } else {
+      // чаша-лево (тело)
+      drawPan(-half + 0.25 * s, 0.22 * s, '#3b82f6');
+      ctx.fillStyle = '#64748b';
+      roundRect(-half + 0.02 * s, 0.3 * s, 0.5 * s, 0.38 * s, 0.07 * s);
+      ctx.fill();
+      ctx.font = '700 ' + Math.round(0.22 * s) + 'px Nunito, sans-serif';
+      ctx.fillStyle = '#93c5fd'; ctx.textAlign = 'center';
+      ctx.fillText('тело', -half + 0.27 * s, 0.55 * s);
+      // чаша-право (гири)
+      drawPan(half - 0.25 * s, 0.22 * s, '#22c55e');
+      var wx = half - 0.75 * s;
+      bal.weights.forEach(function(w){
+        var hh = (0.18 + w.m * 0.14) * s, ww = (0.16 + w.m * 0.075) * s;
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(wx - ww / 2, 0.3 * s - hh, ww, hh);
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath(); ctx.arc(wx, 0.3 * s - hh, ww * 0.28, 0, 7); ctx.fill();
+        wx += ww + 0.07 * s;
+      });
+    }
     ctx.restore();
 
     // подписи
@@ -243,11 +258,30 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
     ctx.textAlign = 'center';
     ctx.fillStyle = '#94a3b8';
     ctx.fillText('коромысло', cx, beamY - 0.42 * s);
-    if (Math.abs(bal.angle) < 0.03 && bal.weights.length){
-      ctx.fillStyle = '#22c55e';
-      ctx.font = '800 ' + Math.round(0.36 * s) + 'px Nunito, sans-serif';
-      ctx.fillText('✓ Равновесие: масса тела = сумма разновесов', cx, baseY + 0.5 * s);
+    if (Math.abs(bal.angle) < 0.03){
+      if (mode === 'cartsPan' && Math.abs(pan.m1 - pan.m2) < 0.01){
+        ctx.fillStyle = '#22c55e';
+        ctx.font = '800 ' + Math.round(0.36 * s) + 'px Nunito, sans-serif';
+        ctx.fillText('✓ Равновесие: массы тележек равны (§22)', cx, baseY + 0.5 * s);
+      }
+      if (mode === 'balance' && bal.weights.length && Math.abs(bal.mL - bal.weights.reduce(function(a, w){ return a + w.m; }, 0)) < 0.01){
+        ctx.fillStyle = '#22c55e';
+        ctx.font = '800 ' + Math.round(0.36 * s) + 'px Nunito, sans-serif';
+        ctx.fillText('✓ Равновесие: масса тела = сумма разновесов', cx, baseY + 0.5 * s);
+      }
     }
+  }
+  function drawMiniCart(x, yBase, color, label, s){
+    var w = 1.05 * s, h = 0.32 * s;
+    ctx.fillStyle = color;
+    ctx.fillRect(x - w / 2, yBase - h, w, h);
+    ctx.fillStyle = '#0f172a';
+    [-0.32, 0.32].forEach(function(k){
+      ctx.beginPath(); ctx.arc(x + k * s, yBase - 0.02 * s, 0.1 * s, 0, 7); ctx.fill();
+    });
+    ctx.font = '700 ' + Math.round(0.2 * s) + 'px Nunito, sans-serif';
+    ctx.fillStyle = '#e2e8f0'; ctx.textAlign = 'center';
+    ctx.fillText(label, x, yBase - h - 0.14 * s);
   }
   function drawPan(x, y, color){
     var s = mScale();
@@ -284,12 +318,14 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
 
   // ===== UI =====
   var explanations = {
-    carts: '<b>Сравнение масс через взаимодействие (§22):</b> толкаем тележки пружиной и измеряем изменения скоростей Δv₁ и Δv₂.<br><br><b>Физика:</b> m₁/m₂ = Δv₂/Δv₁. Если массы равны — скорости изменяются одинаково. Увеличь массу тележки 2 — она разгонится слабее, и отношение Δv₂/Δv₁ точно покажет отношение масс.',
-    balance: '<b>Рычажные весы (рис. 53–54):</b> тело кладут на левую чашу, гири-разновесы — на правую, пока стрелка не встанет вертикально.<br><br><b>Физика:</b> при равновесии массы тел на чашах равны — масса тела равна сумме масс разновесов (свойство аддитивности массы).'
+    cartsPan: '<b>Опыт из §22:</b> «Поместим на чаши весов две тележки, имеющие одинаковые массы (это можно установить через взаимодействие — тележки проходят равные пути, т. е. приобретают одинаковые скорости). Опыт показывает, что весы будут находиться в равновесии».<br><br><b>Физика:</b> при равновесии весов массы тел на их чашах равны. Измени массу тележки — коромысло наклонится.',
+    balance: '<b>Взвешивание (рис. 53–54):</b> тело кладут на левую чашу, гири-разновесы — на правую, пока стрелка не встанет вертикально.<br><br><b>Физика:</b> при равновесии масса тела равна сумме масс разновесов (свойство аддитивности массы).',
+    carts: '<b>Сравнение масс взаимодействием (§22):</b> толкаем тележки и измеряем изменения скоростей Δv₁ и Δv₂.<br><br><b>Физика:</b> m₁/m₂ = Δv₂/Δv₁. Если массы равны — скорости изменяются одинаково.'
   };
   var overlays = {
-    carts: 'Нажми «Толчок пружины» и сравни Δv₁ и Δv₂',
-    balance: 'Подбирай гири до вертикального положения стрелки'
+    cartsPan: 'Опыт §22: две тележки на чашах весов',
+    balance: 'Подбирай гири до вертикального положения стрелки',
+    carts: 'Нажми «Толчок пружины» и сравни Δv₁ и Δv₂'
   };
 
   function renderControls(){
@@ -299,6 +335,10 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
       html = '<div class="btns"><button class="btn accent" onclick="act()">💥 Толчок пружины</button><button class="btn" onclick="resetMode()">↺ Сброс</button></div>'
         + '<div class="ctl"><label>Масса тележки 1 <b id="m1l">' + fmt(carts.m1) + ' кг</b></label><input type="range" id="m1r" min="0.5" max="3" step="0.1" value="' + carts.m1 + '"></div>'
         + '<div class="ctl"><label>Масса тележки 2 <b id="m2l">' + fmt(carts.m2) + ' кг</b></label><input type="range" id="m2r" min="0.5" max="3" step="0.1" value="' + carts.m2 + '"></div>';
+    } else if (mode === 'cartsPan'){
+      html = '<div class="btns"><button class="btn" onclick="resetMode()">↺ Сброс весов</button></div>'
+        + '<div class="ctl"><label>Масса тележки 1 (с грузом) <b id="p1l">' + fmt(pan.m1) + ' кг</b></label><input type="range" id="p1r" min="0.5" max="3" step="0.1" value="' + pan.m1 + '"></div>'
+        + '<div class="ctl"><label>Масса тележки 2 (с грузом) <b id="p2l">' + fmt(pan.m2) + ' кг</b></label><input type="range" id="p2r" min="0.5" max="3" step="0.1" value="' + pan.m2 + '"></div>';
     } else {
       html = '<div class="btns">'
         + '<button class="btn small" onclick="addWeight(1)">+ 1 кг</button>'
@@ -320,6 +360,15 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
       document.getElementById('m2r').addEventListener('input', function(e){
         carts.m2 = parseFloat(e.target.value);
         document.getElementById('m2l').textContent = fmt(carts.m2) + ' кг';
+      });
+    } else if (mode === 'cartsPan'){
+      document.getElementById('p1r').addEventListener('input', function(e){
+        pan.m1 = parseFloat(e.target.value);
+        document.getElementById('p1l').textContent = fmt(pan.m1) + ' кг';
+      });
+      document.getElementById('p2r').addEventListener('input', function(e){
+        pan.m2 = parseFloat(e.target.value);
+        document.getElementById('p2l').textContent = fmt(pan.m2) + ' кг';
       });
     } else {
       document.getElementById('bodySel').value = String(bal.mL);
@@ -344,6 +393,13 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
       document.getElementById('r3').textContent = fmt(carts.m1 / carts.m2);
       var ratio = carts.dv1 > 0.05 ? carts.dv2 / carts.dv1 : 0;
       document.getElementById('r4').textContent = ratio ? fmt(ratio) : '—';
+    } else if (mode === 'cartsPan'){
+      k1.textContent = 'Масса тележки 1 (лево)'; k2.textContent = 'Масса тележки 2 (право)';
+      k3.textContent = 'Разница масс'; k4.textContent = 'Положение стрелки';
+      document.getElementById('r1').textContent = fmt(pan.m1) + ' кг';
+      document.getElementById('r2').textContent = fmt(pan.m2) + ' кг';
+      document.getElementById('r3').textContent = fmt(Math.abs(pan.m1 - pan.m2)) + ' кг';
+      document.getElementById('r4').textContent = Math.abs(pan.m1 - pan.m2) < 0.01 ? 'вертикально ✓' : (pan.m1 > pan.m2 ? 'влево' : 'вправо');
     } else {
       var mR = bal.weights.reduce(function(a, w){ return a + w.m; }, 0);
       k1.textContent = 'Масса тела (лево)'; k2.textContent = 'Сумма разновесов (право)';
@@ -383,8 +439,9 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   };
   window.setMode = function(m){
     mode = m;
+    var MODES = ['cartsPan', 'balance', 'carts'];
     document.querySelectorAll('.tab').forEach(function(t, i){
-      t.classList.toggle('active', (i === 0) === (m === 'carts'));
+      t.classList.toggle('active', MODES[i] === m);
     });
     resetMode();
   };

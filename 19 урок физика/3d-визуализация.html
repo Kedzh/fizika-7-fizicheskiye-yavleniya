@@ -243,6 +243,11 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   // тело на левой чаше
   var bodyMesh = new THREE.Mesh(roundedBox(1.15, 0.95, 0.85, 0.16), new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.5 }));
   bodyMesh.position.set(-2.45, -1.15, 0); bodyMesh.castShadow = true; beamPivot.add(bodyMesh);
+  // тележки на чашах (опыт §22)
+  var cartOnL = cartMesh(0x2f6fe0), cartOnR = cartMesh(0x22c55e);
+  cartOnL.scale.setScalar(0.55); cartOnR.scale.setScalar(0.55);
+  cartOnL.position.set(-2.45, -1.62, 0); cartOnR.position.set(2.45, -1.62, 0);
+  beamPivot.add(cartOnL); beamPivot.add(cartOnR);
   // гири на правой чаше
   function weightMesh(m){
     var g = new THREE.Group();
@@ -259,9 +264,10 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
   for (var wi = 0; wi < 6; wi++) weightSlots.push({ x: -0.62 + wi * 0.28, z: (wi % 2 ? 0.26 : -0.26) });
 
   // ===== состояние =====
-  var mode = 'carts';
+  var mode = 'cartsPan';
   var simT = 0, spinDt = 0.033;
   var carts = { x1: -1, x2: 1, v1: 0, v2: 0, m1: 1, m2: 2, pushing: false, pushT: 0, dv1: 0, dv2: 0 };
+  var pan = { m1: 1.5, m2: 1.5 }; // тележки на чашах (опыт §22)
   var bal = { angle: 0, angVel: 0, mL: 2.5, weights: [], meshes: [] };
   var J_IMP = 3.0, T_PUSH = 0.5;
 
@@ -293,6 +299,10 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
     } else {
       beamPivot.rotation.z = bal.angle;
       needle.rotation.z = -bal.angle * 1.25;
+      bodyMesh.visible = mode === 'balance';
+      cartOnL.visible = mode === 'cartsPan';
+      cartOnR.visible = mode === 'cartsPan';
+      bal.meshes.forEach(function(m){ m.visible = mode === 'balance'; });
       orbit.target.set(0, 2.6, 0);
     }
   }
@@ -314,8 +324,13 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
         if (k === 1){ carts.v1 = v; carts.x1 += v * dt; } else { carts.v2 = v; carts.x2 += v * dt; }
       });
     } else {
-      var mR = bal.weights.reduce(function(a, w){ return a + w.m; }, 0);
-      var target = Math.max(-0.42, Math.min(0.42, (mR - bal.mL) * 0.26));
+      var target;
+      if (mode === 'cartsPan'){
+        target = Math.max(-0.42, Math.min(0.42, (pan.m2 - pan.m1) * 0.26));
+      } else {
+        var mR = bal.weights.reduce(function(a, w){ return a + w.m; }, 0);
+        target = Math.max(-0.42, Math.min(0.42, (mR - bal.mL) * 0.26));
+      }
       bal.angVel += (target - bal.angle) * 10 * dt;
       bal.angVel -= bal.angVel * 4.2 * dt;
       bal.angle += bal.angVel * dt;
@@ -325,21 +340,27 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
 
   // ===== UI =====
   var explanations = {
-    carts: '<b>Сравнение масс через взаимодействие (§22):</b> пружина толкает тележки, измеряем изменения скоростей Δv₁ и Δv₂.<br><br><b>Физика:</b> m₁/m₂ = Δv₂/Δv₁. Одинаковые изменения скоростей означают равные массы; увеличь массу тележки 2 — она разгонится слабее.',
-    balance: '<b>Рычажные весы (рис. 53–54):</b> тело — на левую чашу, гири-разновесы — на правую. Стрелка показывает равновесие.<br><br><b>Физика:</b> при равновесии масса тела равна сумме масс разновесов — свойство аддитивности массы.'
+    cartsPan: '<b>Опыт из §22:</b> «Поместим на чаши весов две тележки, имеющие одинаковые массы (это можно установить через взаимодействие — тележки проходят равные пути, т. е. приобретают одинаковые скорости). Опыт показывает, что весы будут находиться в равновесии».<br><br><b>Физика:</b> при равновесии весов массы тел на их чашах равны. Измени массу тележки — коромысло наклонится.',
+    balance: '<b>Взвешивание (рис. 53–54):</b> тело — на левую чашу, гири-разновесы — на правую. Стрелка показывает равновесие.<br><br><b>Физика:</b> при равновесии масса тела равна сумме масс разновесов — свойство аддитивности массы.',
+    carts: '<b>Сравнение масс взаимодействием (§22):</b> пружина толкает тележки, измеряем изменения скоростей Δv₁ и Δv₂.<br><br><b>Физика:</b> m₁/m₂ = Δv₂/Δv₁. Одинаковые изменения скоростей означают равные массы.'
   };
 
   function renderControls(){
     var c = document.getElementById('controls');
     var html = '<div class="ctl"><label>Режим опыта <b id="modeName"></b></label>'
       + '<select id="modeSel">'
-      + '<option value="carts">Тележки: сравнение масс</option>'
-      + '<option value="balance">Рычажные весы (рис. 53–54)</option>'
+      + '<option value="cartsPan">Тележки на чашах весов (§22)</option>'
+      + '<option value="balance">Взвешивание разновесами (рис. 53–54)</option>'
+      + '<option value="carts">Сравнение масс взаимодействием</option>'
       + '</select></div>';
     if (mode === 'carts'){
       html += '<div class="ctl"><label>Масса тележки 1 <b id="m1l">' + fmt(carts.m1) + ' кг</b></label><input type="range" id="m1r" min="0.5" max="3" step="0.1" value="' + carts.m1 + '"></div>'
         + '<div class="ctl"><label>Масса тележки 2 <b id="m2l">' + fmt(carts.m2) + ' кг</b></label><input type="range" id="m2r" min="0.5" max="3" step="0.1" value="' + carts.m2 + '"></div>'
         + '<div class="btns"><button class="btn accent" onclick="window._act()">💥 Толчок пружины</button><button class="btn" onclick="window._reset()">↺ Сброс</button></div>';
+    } else if (mode === 'cartsPan'){
+      html += '<div class="ctl"><label>Масса тележки 1 (с грузом) <b id="p1l">' + fmt(pan.m1) + ' кг</b></label><input type="range" id="p1r" min="0.5" max="3" step="0.1" value="' + pan.m1 + '"></div>'
+        + '<div class="ctl"><label>Масса тележки 2 (с грузом) <b id="p2l">' + fmt(pan.m2) + ' кг</b></label><input type="range" id="p2r" min="0.5" max="3" step="0.1" value="' + pan.m2 + '"></div>'
+        + '<div class="btns"><button class="btn" onclick="window._reset()">↺ Сброс весов</button></div>';
     } else {
       html += '<div class="btns">'
         + '<button class="btn small" onclick="window._addW(1)">+ 1 кг</button>'
@@ -367,6 +388,15 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
         carts.m2 = parseFloat(e.target.value);
         document.getElementById('m2l').textContent = fmt(carts.m2) + ' кг';
       });
+    } else if (mode === 'cartsPan'){
+      document.getElementById('p1r').addEventListener('input', function(e){
+        pan.m1 = parseFloat(e.target.value);
+        document.getElementById('p1l').textContent = fmt(pan.m1) + ' кг';
+      });
+      document.getElementById('p2r').addEventListener('input', function(e){
+        pan.m2 = parseFloat(e.target.value);
+        document.getElementById('p2l').textContent = fmt(pan.m2) + ' кг';
+      });
     } else {
       document.getElementById('bodySel').value = String(bal.mL);
       document.getElementById('bodySel').addEventListener('change', function(e){
@@ -389,6 +419,13 @@ select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;backg
       document.getElementById('r3').textContent = fmt(carts.m1 / carts.m2);
       var ratio = carts.dv1 > 0.05 ? carts.dv2 / carts.dv1 : 0;
       document.getElementById('r4').textContent = ratio ? fmt(ratio) : '—';
+    } else if (mode === 'cartsPan'){
+      k1.textContent = 'Масса тележки 1 (лево)'; k2.textContent = 'Масса тележки 2 (право)';
+      k3.textContent = 'Разница масс'; k4.textContent = 'Положение стрелки';
+      document.getElementById('r1').textContent = fmt(pan.m1) + ' кг';
+      document.getElementById('r2').textContent = fmt(pan.m2) + ' кг';
+      document.getElementById('r3').textContent = fmt(Math.abs(pan.m1 - pan.m2)) + ' кг';
+      document.getElementById('r4').textContent = Math.abs(pan.m1 - pan.m2) < 0.01 ? 'вертикально ✓' : (pan.m1 > pan.m2 ? 'влево' : 'вправо');
     } else {
       var mR = bal.weights.reduce(function(a, w){ return a + w.m; }, 0);
       k1.textContent = 'Масса тела (лево)'; k2.textContent = 'Сумма разновесов (право)';
