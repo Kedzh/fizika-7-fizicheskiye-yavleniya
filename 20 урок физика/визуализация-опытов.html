@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Визуализация опытов — §23 Плотность вещества</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap');
+:root{--bg:#0b1220;--panel:#111a2e;--panel2:#16213a;--text:#e2e8f0;--muted:#94a3b8;--primary:#3b82f6;--accent:#f97316;--green:#22c55e;--yellow:#facc15;--red:#ef4444;--border:#243352}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Nunito',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);overflow-x:hidden}
+header{padding:20px 28px 12px;border-bottom:1px solid var(--border);background:linear-gradient(135deg,#0f1b33,#0b1220)}
+header h1{font-size:clamp(1.35rem,3vw,1.9rem);font-weight:800}
+header p{color:var(--muted);margin-top:2px}
+.tabs{display:flex;gap:10px;padding:14px 28px;border-bottom:1px solid var(--border);background:#0d1628;flex-wrap:wrap}
+.tab{padding:10px 18px;border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:10px;font-family:inherit;font-weight:700;font-size:.95rem;cursor:pointer;transition:all .2s}
+.tab:hover{border-color:var(--primary);transform:translateY(-1px)}
+.tab.active{background:var(--primary);border-color:var(--primary);color:#fff}
+.layout{display:grid;grid-template-columns:1fr 380px;height:calc(100vh - 150px);min-height:520px}
+#viewport{position:relative;overflow:hidden;background:linear-gradient(180deg,#0b1220,#0f1a30)}
+#viewport canvas{display:block;width:100%;height:100%}
+#viewport .overlay{position:absolute;left:14px;bottom:12px;font-size:.8rem;color:var(--muted);background:rgba(11,18,32,.7);padding:6px 12px;border-radius:8px;border:1px solid var(--border);pointer-events:none}
+aside{background:var(--panel);border-left:1px solid var(--border);padding:18px;overflow-y:auto}
+.ctl{margin-bottom:14px}
+.ctl label{display:flex;justify-content:space-between;font-size:.9rem;color:var(--muted);margin-bottom:6px;font-weight:600}
+.ctl label b{color:var(--text)}
+select,input[type=range]{width:100%;accent-color:var(--primary)}
+select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);color:var(--text);font-family:inherit;font-weight:700}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 16px}
+.btn{padding:10px 18px;border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:10px;font-family:inherit;font-weight:700;font-size:.95rem;cursor:pointer;transition:all .2s}
+.btn:hover{border-color:var(--primary);transform:translateY(-1px)}
+.btn.accent{background:var(--accent);border-color:var(--accent);color:#fff}
+.readout{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.stat{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px 8px;text-align:center}
+.stat .k{display:block;font-size:.72rem;color:var(--muted);margin-bottom:4px}
+.stat .v{display:block;font-size:1rem;font-weight:800;color:var(--yellow)}
+.formula-card{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:16px;text-align:center;margin-bottom:14px}
+.formula-card .f{font-size:1.5rem;font-weight:800;color:var(--yellow);margin:6px 0}
+.formula-card .sub{font-size:.95rem;color:var(--muted)}
+.explain{background:var(--panel2);border-left:4px solid var(--primary);border-radius:8px;padding:14px;font-size:.9rem;line-height:1.55}
+.explain b{color:var(--yellow)}
+@media (max-width:900px){.layout{grid-template-columns:1fr;height:auto}#viewport{height:55vh;min-height:340px}aside{border-left:none;border-top:1px solid var(--border)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🧪 Визуализация опытов. §23. Плотность вещества</h1>
+  <p>Цилиндры на весах, тела равной массы и формула ρ = m / V</p>
+</header>
+<div class="tabs">
+  <button class="tab active" onclick="setMode('cyl')">⚖️ Цилиндры на весах</button>
+  <button class="tab" onclick="setMode('cubes')">🧊 Равная масса — разный объём</button>
+  <button class="tab" onclick="setMode('calc')">🧮 Кубик 1 см³ и формула</button>
+</div>
+<div class="layout">
+  <div id="viewport">
+    <canvas id="cv"></canvas>
+    <div class="overlay" id="overlay"></div>
+  </div>
+  <aside>
+    <div id="controls"></div>
+    <div class="readout">
+      <div class="stat"><span class="k" id="k1">—</span><span class="v" id="r1">—</span></div>
+      <div class="stat"><span class="k" id="k2">—</span><span class="v" id="r2">—</span></div>
+      <div class="stat"><span class="k" id="k3">—</span><span class="v" id="r3">—</span></div>
+      <div class="stat"><span class="k" id="k4">—</span><span class="v" id="r4">—</span></div>
+    </div>
+    <div class="formula-card" id="formulaCard"></div>
+    <div class="explain" id="explain"></div>
+  </aside>
+</div>
+<script>
+(function(){
+  'use strict';
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  var W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+  function resize(){
+    var v = document.getElementById('viewport');
+    W = v.clientWidth; H = v.clientHeight;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+
+  function fmt(x, d){ return x.toFixed(d === undefined ? 2 : d).replace('.', ','); }
+  function sgn(x){ return x < 0 ? -1 : 1; }
+
+  // ===== вещества (ρ, г/см³) =====
+  var MATS = [
+    { id:'fe',   name:'Железо',     rho:7.8,  color:'#8b95a5' },
+    { id:'al',   name:'Алюминий',   rho:2.7,  color:'#cbd5e1' },
+    { id:'cu',   name:'Медь',       rho:8.9,  color:'#d97706' },
+    { id:'pb',   name:'Свинец',     rho:11.3, color:'#64748b' },
+    { id:'au',   name:'Золото',     rho:19.3, color:'#f59e0b' },
+    { id:'oak',  name:'Дуб (сухой)',rho:0.7,  color:'#a16207' },
+    { id:'cork', name:'Пробка',     rho:0.24, color:'#d6b28a' },
+    { id:'ice',  name:'Лёд',        rho:0.9,  color:'#bae6fd' },
+    { id:'water',name:'Вода',       rho:1.0,  color:'#3b82f6' },
+    { id:'hg',   name:'Ртуть',      rho:13.6, color:'#94a3b8' }
+  ];
+  function mat(id){ return MATS.filter(function(m){ return m.id === id; })[0]; }
+
+  // ===== состояние =====
+  var mode = 'cyl';
+  var bal = { angle: 0, angVel: 0 };
+  var st = {
+    cyl:   { m1: 'fe',  m2: 'al',  V: 500 },   // V в см³, одинаковый
+    cubes: { m1: 'al',  m2: 'pb',  m: 2 },     // равная масса, кг
+    calc:  { m: 'fe',   V: 100 }               // вещество + объём см³
+  };
+
+  function cylMass(which){ var s = st.cyl; return mat(which === 1 ? s.m1 : s.m2).rho * s.V / 1000; } // кг
+
+  function step(dt){
+    if (mode === 'cyl'){
+      var m1 = cylMass(1), m2 = cylMass(2);
+      var target = Math.max(-0.45, Math.min(0.45, (m2 - m1) * 0.12));
+      bal.angVel += (target - bal.angle) * 10 * dt;
+      bal.angVel -= bal.angVel * 4.2 * dt;
+      bal.angle += bal.angVel * dt;
+    }
+  }
+
+  // ===== рисование =====
+  function drawBalanceBeam(cx, cy, half, m1, m2, drawContent){
+    var s = half / 2.6;
+    // станина
+    ctx.fillStyle = '#3b4d6b';
+    ctx.fillRect(cx - 0.45 * s, cy, 0.9 * s, 3.2 * s);
+    ctx.fillRect(cx - 1.6 * s, cy + 3.2 * s - 0.28 * s, 3.2 * s, 0.28 * s);
+    // шкала со стрелкой (стрелка — в сторону более тяжёлой чаши)
+    ctx.strokeStyle = '#64748b'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(cx, cy + 0.05 * s, 0.85 * s, Math.PI * 0.32, Math.PI * 1.08); ctx.stroke();
+    for (var t = -1; t <= 1; t += 0.5){
+      var a = Math.PI / 2 + t * 0.55;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * 0.72 * s, cy + 0.05 * s + Math.sin(a) * 0.72 * s);
+      ctx.lineTo(cx + Math.cos(a) * 0.88 * s, cy + 0.05 * s + Math.sin(a) * 0.88 * s);
+      ctx.stroke();
+    }
+    var na = Math.PI / 2 - bal.angle * 1.25;
+    ctx.strokeStyle = bal.angle * bal.angle < 0.0009 ? '#22c55e' : '#facc15';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 0.05 * s);
+    ctx.lineTo(cx + Math.cos(na) * 0.78 * s, cy + 0.05 * s + Math.sin(na) * 0.78 * s);
+    ctx.stroke();
+    // коромысло
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(bal.angle);
+    ctx.fillStyle = '#8b5cf6';
+    ctx.fillRect(-half, -0.11 * s, 2 * half, 0.22 * s);
+    // подвесы и чашы
+    drawPan(-half + 0.25 * s, 0.22 * s, '#3b82f6', s);
+    drawPan(half - 0.25 * s, 0.22 * s, '#22c55e', s);
+    if (drawContent) drawContent(s, half);
+    ctx.restore();
+    ctx.font = '700 ' + Math.round(0.28 * s) + 'px Nunito, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText('коромысло', cx, cy - 0.42 * s);
+  }
+  function drawPan(x, y, color, s){
+    ctx.strokeStyle = color; ctx.lineWidth = Math.max(2, 0.045 * s);
+    ctx.beginPath();
+    ctx.moveTo(x - 0.42 * s, y + 0.55 * s);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + 0.42 * s, y + 0.55 * s);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x - 0.52 * s, y + 0.55 * s);
+    ctx.lineTo(x + 0.52 * s, y + 0.55 * s);
+    ctx.lineTo(x + 0.36 * s, y + 0.78 * s);
+    ctx.lineTo(x - 0.36 * s, y + 0.78 * s);
+    ctx.closePath();
+    ctx.fill();
+  }
+  function drawCylinder(x, yBase, color, r, h, label, sub){
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x - r, yBase - h);
+    ctx.lineTo(x - r, yBase);
+    ctx.ellipse(x, yBase, r, r * 0.32, 0, Math.PI, 0, true);
+    ctx.lineTo(x + r, yBase - h);
+    ctx.ellipse(x, yBase - h, r, r * 0.32, 0, 0, Math.PI, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.beginPath();
+    ctx.ellipse(x, yBase - h, r, r * 0.32, 0, 0, Math.PI, true);
+    ctx.fill();
+    ctx.font = '700 13px Nunito, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(label, x, yBase - h - 26);
+    if (sub){ ctx.fillStyle = '#94a3b8'; ctx.fillText(sub, x, yBase - h - 11); }
+  }
+  function drawCube(x, yBase, side, color, label, sub){
+    var d = side * 0.32;
+    // фронт
+    ctx.fillStyle = color;
+    ctx.fillRect(x - side / 2, yBase - side, side, side);
+    // верх
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(x - side / 2, yBase - side);
+    ctx.lineTo(x - side / 2 + d, yBase - side - d);
+    ctx.lineTo(x + side / 2 + d, yBase - side - d);
+    ctx.lineTo(x + side / 2, yBase - side);
+    ctx.closePath();
+    ctx.fill();
+    // бок
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(x + side / 2, yBase - side);
+    ctx.lineTo(x + side / 2 + d, yBase - side - d);
+    ctx.lineTo(x + side / 2 + d, yBase - d);
+    ctx.lineTo(x + side / 2, yBase);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = '700 13px Nunito, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(label, x + d / 2, yBase - side - d - 24);
+    if (sub){ ctx.fillStyle = '#94a3b8'; ctx.fillText(sub, x + d / 2, yBase - side - d - 9); }
+  }
+
+  function draw(){
+    ctx.clearRect(0, 0, W, H);
+    var groundY = H * 0.86;
+    ctx.strokeStyle = '#2b3a55'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, groundY); ctx.lineTo(W, groundY); ctx.stroke();
+
+    if (mode === 'cyl'){
+      var s = st.cyl, m1 = cylMass(1), m2 = cylMass(2);
+      var scale = Math.min(W * 0.30, H * 0.62) / 2.9;
+      drawBalanceBeam(W / 2, H * 0.30, 2.6 * scale, m1, m2, function(sk, half){
+        drawCylinder(-half + 0.25 * sk, 0.55 * sk, mat(s.m1).color, 0.42 * sk, 0.62 * sk, mat(s.m1).name, fmt(m1) + ' кг');
+        drawCylinder(half - 0.25 * sk, 0.55 * sk, mat(s.m2).color, 0.42 * sk, 0.62 * sk, mat(s.m2).name, fmt(m2) + ' кг');
+      });
+      var heavier = m1 === m2 ? 'равны' : (m1 > m2 ? 'левая чаша ниже' : 'правая чаша ниже');
+      ctx.font = '700 16px Nunito, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('Одинаковый объём: V = ' + fmt(s.V, 0) + ' см³ · ' + heavier, W / 2, groundY + 30);
+    } else if (mode === 'cubes'){
+      var c = st.cubes;
+      var m = c.m; // кг — одинаковая масса
+      var V1 = m * 1000 / mat(c.m1).rho, V2 = m * 1000 / mat(c.m2).rho; // см³
+      var a1 = Math.cbrt(V1), a2 = Math.cbrt(V2); // ребро, см
+      var px = Math.min(W * 0.30, H * 0.42) / Math.max(a1, a2);
+      drawCube(W * 0.32, groundY - 20, a1 * px, mat(c.m1).color, mat(c.m1).name, 'V = ' + fmt(V1, 0) + ' см³');
+      drawCube(W * 0.68, groundY - 20, a2 * px, mat(c.m2).color, mat(c.m2).name, 'V = ' + fmt(V2, 0) + ' см³');
+      ctx.font = '700 16px Nunito, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('Одинаковая масса: m = ' + fmt(m) + ' кг — но объёмы разные!', W / 2, 34);
+    } else {
+      var k = st.calc, mm = mat(k.m);
+      var massG = mm.rho * k.V; // г
+      var side = Math.cbrt(k.V);
+      var px2 = Math.min(W * 0.5, H * 0.55) / Math.max(side, 12);
+      drawCube(W / 2, groundY - 20, side * px2, mm.color, mm.name + ' · V = ' + fmt(k.V, 0) + ' см³', 'm = ' + fmt(massG, 1) + ' г');
+      // кубик-эталон 1 см³
+      drawCube(W * 0.84, groundY - 20, Math.max(26, px2), mm.color, '1 см³', 'm = ' + fmt(mm.rho, 2) + ' г');
+      ctx.font = '700 16px Nunito, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('Плотность кубика 1 см³ численно равна его массе в граммах (рис. 57)', W / 2, 34);
+    }
+  }
+
+  // ===== UI =====
+  var explanations = {
+    cyl: '<b>Опыт §23 (рис. 55):</b> цилиндры <strong>одинакового объёма</strong> из разных веществ на чашах весов.<br><br><b>Физика:</b> m = ρ · V. Объёмы равны, а массы разные — heavier чаша опускается. Плотность железа больше плотности алюминия, поэтому железный цилинд тяжелее.',
+    cubes: '<b>Опыт §23 (рис. 56):</b> тела <strong>одинаковой массы</strong> из разных веществ имеют разные объёмы.<br><br><b>Физика:</b> V = m / ρ. Чем больше плотность вещества, тем меньше объём тела той же массы: свинец — маленький куб, алюминий — большой.',
+    calc: '<b>Кубик 1 см³ (рис. 57) и формула ρ = m / V:</b> выбери вещество и объём — увидишь массу.<br><br><b>Физика:</b> плотность не зависит от массы и объёма: меняй объём в любую сторону — отношение m/V остаётся постоянным для данного вещества.'
+  };
+  var overlays = {
+    cyl: 'Опыт рис. 55: одинаковый объём — разные массы',
+    cubes: 'Опыт рис. 56: одинаковая масса — разные объёмы',
+    calc: 'Рис. 57: плотность кубика 1 см³ = его масса в граммах'
+  };
+
+  function matOptions(sel){
+    return MATS.map(function(m){ return '<option value="' + m.id + '"' + (m.id === sel ? ' selected' : '') + '>' + m.name + ' (ρ = ' + fmt(m.rho, 2) + ' г/см³)</option>'; }).join('');
+  }
+
+  function renderControls(){
+    var c = document.getElementById('controls');
+    var html = '';
+    if (mode === 'cyl'){
+      var s = st.cyl;
+      html = '<div class="ctl"><label>Вещество цилиндра 1 <b></b></label><select id="sel1">' + matOptions(s.m1) + '</select></div>'
+        + '<div class="ctl"><label>Вещество цилиндра 2 <b></b></label><select id="sel2">' + matOptions(s.m2) + '</select></div>'
+        + '<div class="ctl"><label>Общий объём цилиндров <b id="vlab">' + fmt(s.V, 0) + ' см³</b></label><input type="range" id="vrange" min="100" max="1000" step="50" value="' + s.V + '"></div>'
+        + '<div class="btns"><button class="btn" onclick="resetMode()">↺ Сброс весов</button></div>';
+    } else if (mode === 'cubes'){
+      var k = st.cubes;
+      html = '<div class="ctl"><label>Вещество тела 1 <b></b></label><select id="sel1">' + matOptions(k.m1) + '</select></div>'
+        + '<div class="ctl"><label>Вещество тела 2 <b></b></label><select id="sel2">' + matOptions(k.m2) + '</select></div>'
+        + '<div class="ctl"><label>Общая масса тел <b id="mlab">' + fmt(k.m) + ' кг</b></label><input type="range" id="mrange" min="0.5" max="5" step="0.5" value="' + k.m + '"></div>';
+    } else {
+      var q = st.calc;
+      html = '<div class="ctl"><label>Вещество <b></b></label><select id="sel1">' + matOptions(q.m) + '</select></div>'
+        + '<div class="ctl"><label>Объём тела <b id="vlab">' + fmt(q.V, 0) + ' см³</b></label><input type="range" id="vrange" min="10" max="2000" step="10" value="' + q.V + '"></div>'
+        + '<div class="btns"><button class="btn" onclick="resetMode()">↺ Сброс</button></div>';
+    }
+    c.innerHTML = html;
+
+    var sel1 = document.getElementById('sel1');
+    if (sel1) sel1.addEventListener('change', function(e){
+      if (mode === 'cyl') st.cyl.m1 = e.target.value;
+      else if (mode === 'cubes') st.cubes.m1 = e.target.value;
+      else st.calc.m = e.target.value;
+      updateAll();
+    });
+    var sel2 = document.getElementById('sel2');
+    if (sel2) sel2.addEventListener('change', function(e){
+      if (mode === 'cyl') st.cyl.m2 = e.target.value;
+      else st.cubes.m2 = e.target.value;
+      updateAll();
+    });
+    var vr = document.getElementById('vrange');
+    if (vr) vr.addEventListener('input', function(e){
+      var v = parseFloat(e.target.value);
+      if (mode === 'cyl'){ st.cyl.V = v; document.getElementById('vlab').textContent = fmt(v, 0) + ' см³'; }
+      else { st.calc.V = v; document.getElementById('vlab').textContent = fmt(v, 0) + ' см³'; }
+      updateAll();
+    });
+    var mr = document.getElementById('mrange');
+    if (mr) mr.addEventListener('input', function(e){
+      st.cubes.m = parseFloat(e.target.value);
+      document.getElementById('mlab').textContent = fmt(st.cubes.m) + ' кг';
+      updateAll();
+    });
+
+    document.getElementById('explain').innerHTML = explanations[mode];
+    document.getElementById('overlay').textContent = overlays[mode];
+  }
+
+  function updateReadout(){
+    var k1 = document.getElementById('k1'), k2 = document.getElementById('k2');
+    var k3 = document.getElementById('k3'), k4 = document.getElementById('k4');
+    var f = document.getElementById('formulaCard');
+    if (mode === 'cyl'){
+      var s = st.cyl, A = mat(s.m1), B = mat(s.m2), m1 = cylMass(1), m2 = cylMass(2);
+      k1.textContent = 'ρ₁ · ' + A.name; k2.textContent = 'ρ₂ · ' + B.name;
+      k3.textContent = 'm₁ (ρ₁ · V)'; k4.textContent = 'm₂ (ρ₂ · V)';
+      document.getElementById('r1').textContent = fmt(A.rho, 2) + ' г/см³';
+      document.getElementById('r2').textContent = fmt(B.rho, 2) + ' г/см³';
+      document.getElementById('r3').textContent = fmt(m1) + ' кг';
+      document.getElementById('r4').textContent = fmt(m2) + ' кг';
+      f.innerHTML = '<div class="sub">Одинаковый объём V = ' + fmt(s.V, 0) + ' см³:</div>'
+        + '<div class="f">m = ρ · V</div>'
+        + '<div class="sub">m₁ = ' + fmt(A.rho, 2) + ' · ' + fmt(s.V, 0) + ' = ' + fmt(m1 * 1000, 0) + ' г<br>'
+        + 'm₂ = ' + fmt(B.rho, 2) + ' · ' + fmt(s.V, 0) + ' = ' + fmt(m2 * 1000, 0) + ' г</div>';
+    } else if (mode === 'cubes'){
+      var c = st.cubes, A2 = mat(c.m1), B2 = mat(c.m2), V1 = c.m * 1000 / A2.rho, V2 = c.m * 1000 / B2.rho;
+      k1.textContent = 'm₁ = m₂'; k2.textContent = 'V₁ · ' + A2.name;
+      k3.textContent = 'V₂ · ' + B2.name; k4.textContent = 'ρ₁ / ρ₂';
+      document.getElementById('r1').textContent = fmt(c.m) + ' кг';
+      document.getElementById('r2').textContent = fmt(V1, 0) + ' см³';
+      document.getElementById('r3').textContent = fmt(V2, 0) + ' см³';
+      document.getElementById('r4').textContent = fmt(A2.rho / B2.rho, 2);
+      f.innerHTML = '<div class="sub">Одинаковая масса m = ' + fmt(c.m) + ' кг:</div>'
+        + '<div class="f">V = m / ρ</div>'
+        + '<div class="sub">V₁ = ' + fmt(V1, 0) + ' см³, V₂ = ' + fmt(V2, 0) + ' см³ — объёмы обратно пропорциональны плотностям</div>';
+    } else {
+      var q = st.calc, M = mat(q.m), massG = M.rho * q.V;
+      k1.textContent = 'Плотность ρ'; k2.textContent = 'Объём V';
+      k3.textContent = 'Масса m = ρ · V'; k4.textContent = 'Масса кубика 1 см³';
+      document.getElementById('r1').textContent = fmt(M.rho, 2) + ' г/см³';
+      document.getElementById('r2').textContent = fmt(q.V, 0) + ' см³';
+      document.getElementById('r3').textContent = fmt(massG, 1) + ' г';
+      document.getElementById('r4').textContent = fmt(M.rho, 2) + ' г';
+      f.innerHTML = '<div class="sub">Формула плотности:</div>'
+        + '<div class="f">ρ = m / V</div>'
+        + '<div class="sub">ρ = ' + fmt(massG, 1) + ' г / ' + fmt(q.V, 0) + ' см³ = ' + fmt(M.rho, 2) + ' г/см³ — и не меняется при любом объёме!</div>';
+    }
+  }
+
+  function updateAll(){
+    updateReadout();
+  }
+
+  // ===== действия =====
+  window.resetMode = function(){
+    bal.angle = 0; bal.angVel = 0;
+    if (mode === 'cyl'){ st.cyl.m1 = 'fe'; st.cyl.m2 = 'al'; st.cyl.V = 500; }
+    else if (mode === 'cubes'){ st.cubes.m1 = 'al'; st.cubes.m2 = 'pb'; st.cubes.m = 2; }
+    else { st.calc.m = 'fe'; st.calc.V = 100; }
+    renderControls();
+    updateReadout();
+  };
+  window.setMode = function(m){
+    mode = m;
+    var MODES = ['cyl', 'cubes', 'calc'];
+    document.querySelectorAll('.tab').forEach(function(t, i){
+      t.classList.toggle('active', MODES[i] === m);
+    });
+    bal.angle = 0; bal.angVel = 0;
+    renderControls();
+    updateReadout();
+  };
+
+  // ===== цикл =====
+  var last = 0;
+  function loop(ts){
+    requestAnimationFrame(loop);
+    if (!last) last = ts;
+    var dt = Math.min(0.033, (ts - last) / 1000); last = ts;
+    step(dt);
+    draw();
+    updateReadout();
+  }
+  window._step = step; window._bal = bal; window._st = st;
+  window._updateReadout = updateReadout;
+  window._getMode = function(){ return mode; };
+
+  resize();
+  renderControls();
+  updateReadout();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

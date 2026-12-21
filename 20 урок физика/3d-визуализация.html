@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D-визуализация — §23 Плотность вещества</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap');
+:root{--bg:#0b1220;--panel:#111a2e;--panel2:#16213a;--text:#e2e8f0;--muted:#94a3b8;--primary:#3b82f6;--accent:#f97316;--green:#22c55e;--yellow:#facc15;--border:#243352}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Nunito',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);overflow-x:hidden}
+header{padding:20px 28px 12px;border-bottom:1px solid var(--border);background:linear-gradient(135deg,#0f1b33,#0b1220)}
+header h1{font-size:clamp(1.35rem,3vw,1.9rem);font-weight:800}
+header p{color:var(--muted);margin-top:2px}
+.layout{display:grid;grid-template-columns:1fr 380px;height:calc(100vh - 86px);min-height:520px}
+#viewport{position:relative;overflow:hidden}
+#viewport canvas{display:block}
+#viewport .overlay{position:absolute;left:14px;bottom:12px;font-size:.8rem;color:var(--muted);background:rgba(11,18,32,.7);padding:6px 12px;border-radius:8px;border:1px solid var(--border);pointer-events:none}
+aside{background:var(--panel);border-left:1px solid var(--border);padding:18px;overflow-y:auto}
+.ctl{margin-bottom:14px}
+.ctl label{display:flex;justify-content:space-between;font-size:.9rem;color:var(--muted);margin-bottom:6px;font-weight:600}
+.ctl label b{color:var(--text)}
+select,input[type=range]{width:100%;accent-color:var(--primary)}
+select{padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);color:var(--text);font-family:inherit;font-weight:700}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 16px}
+.btn{padding:10px 18px;border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:10px;font-family:inherit;font-weight:700;font-size:.95rem;cursor:pointer;transition:all .2s}
+.btn:hover{border-color:var(--primary);transform:translateY(-1px)}
+.readout{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.stat{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px 8px;text-align:center}
+.stat .k{display:block;font-size:.72rem;color:var(--muted);margin-bottom:4px}
+.stat .v{display:block;font-size:1rem;font-weight:800;color:var(--yellow)}
+.formula-card{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:16px;text-align:center;margin-bottom:14px}
+.formula-card .f{font-size:1.5rem;font-weight:800;color:var(--yellow);margin:6px 0}
+.formula-card .sub{font-size:.95rem;color:var(--muted)}
+.explain{background:var(--panel2);border-left:4px solid var(--primary);border-radius:8px;padding:14px;font-size:.9rem;line-height:1.55}
+.explain b{color:var(--yellow)}
+#fallback{display:none;position:absolute;inset:0;padding:40px;background:var(--bg);font-size:1.1rem;line-height:1.6}
+@media (max-width:900px){.layout{grid-template-columns:1fr;height:auto}#viewport{height:60vh;min-height:360px}aside{border-left:none;border-top:1px solid var(--border)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🧊 3D-визуализация опытов. §23. Плотность вещества</h1>
+  <p>Цилиндры на весах, тела равной массы и кубик 1 см³ — ρ = m / V</p>
+</header>
+<div class="layout">
+  <div id="viewport">
+    <div class="overlay">Вращай сцену мышью · колесо — масштаб</div>
+    <div id="fallback"><h2>Не удалось загрузить Three.js</h2><p>Нужен доступ к сети (cdnjs.cloudflare.com).</p></div>
+  </div>
+  <aside>
+    <div id="controls"></div>
+    <div class="readout">
+      <div class="stat"><span class="k" id="k1">—</span><span class="v" id="r1">—</span></div>
+      <div class="stat"><span class="k" id="k2">—</span><span class="v" id="r2">—</span></div>
+      <div class="stat"><span class="k" id="k3">—</span><span class="v" id="r3">—</span></div>
+      <div class="stat"><span class="k" id="k4">—</span><span class="v" id="r4">—</span></div>
+    </div>
+    <div class="formula-card" id="formulaCard"></div>
+    <div class="explain" id="explain"></div>
+  </aside>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+  if (typeof THREE === 'undefined'){ document.getElementById('fallback').style.display = 'block'; return; }
+
+  var container = document.getElementById('viewport');
+  var renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  container.appendChild(renderer.domElement);
+
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x141d2e);
+  scene.fog = new THREE.Fog(0x141d2e, 55, 170);
+  var camera = new THREE.PerspectiveCamera(55, 1, 0.1, 500);
+
+  scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x22303f, 0.65));
+  var sun = new THREE.DirectionalLight(0xfff1dd, 1.05);
+  sun.position.set(-24, 38, 28); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -40; sun.shadow.camera.right = 40;
+  sun.shadow.camera.top = 32; sun.shadow.camera.bottom = -32; sun.shadow.camera.far = 160;
+  sun.shadow.radius = 5; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
+  scene.add(sun);
+  var fill = new THREE.DirectionalLight(0x8fb3ff, 0.22);
+  fill.position.set(22, 16, -26); scene.add(fill);
+
+  function woodTexture(base, streak){
+    var c = document.createElement('canvas'); c.width = c.height = 256;
+    var x = c.getContext('2d');
+    x.fillStyle = base; x.fillRect(0, 0, 256, 256);
+    for (var i = 0; i < 70; i++){
+      x.strokeStyle = 'rgba(' + streak + ',' + (0.06 + Math.random() * 0.2) + ')';
+      x.lineWidth = 1 + Math.random() * 3.5;
+      x.beginPath();
+      var y0 = Math.random() * 256;
+      x.moveTo(0, y0);
+      for (var px = 0; px <= 256; px += 16) x.lineTo(px, y0 + Math.sin((px + y0) / 38) * 4 + (Math.random() - 0.5) * 3);
+      x.stroke();
+    }
+    var t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  }
+  var woodTex = woodTexture('#9a6633', '58,30,10');
+  woodTex.repeat.set(3, 1);
+
+  var ground = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshStandardMaterial({ color: 0x17223a, roughness: 0.95 }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  var grid = new THREE.GridHelper(120, 60, 0x2b3a55, 0x1a2740); grid.position.y = 0.02; scene.add(grid);
+
+  function roundedBox(w, d, h, r){
+    var shape = new THREE.Shape();
+    var x = -w / 2, y = -d / 2;
+    shape.moveTo(x + r, y);
+    shape.lineTo(x + w - r, y);
+    shape.quadraticCurveTo(x + w, y, x + w, y + r);
+    shape.lineTo(x + w, y + d - r);
+    shape.quadraticCurveTo(x + w, y + d, x + w - r, y + d);
+    shape.lineTo(x + r, y + d);
+    shape.quadraticCurveTo(x, y + d, x, y + d - r);
+    shape.lineTo(x, y + r);
+    shape.quadraticCurveTo(x, y, x + r, y);
+    var geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2, curveSegments: 6 });
+    geo.rotateX(-Math.PI / 2);
+    return geo;
+  }
+
+  var table = new THREE.Mesh(roundedBox(30, 10, 0.5, 0.4), new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.65, metalness: 0.05 }));
+  table.position.set(0, -0.5, 0); table.receiveShadow = true; table.castShadow = true; scene.add(table);
+
+  // орбита-камера
+  var orbit = { theta: 0.85, phi: 1.05, dist: 22, target: new THREE.Vector3(0, 2.6, 0) };
+  function applyCamera(){
+    var sp = Math.sin(orbit.phi), cp = Math.cos(orbit.phi);
+    camera.position.set(orbit.target.x + orbit.dist * sp * Math.cos(orbit.theta),
+      orbit.target.y + orbit.dist * cp,
+      orbit.target.z + orbit.dist * sp * Math.sin(orbit.theta));
+    camera.lookAt(orbit.target);
+  }
+  var dragging = false, px = 0, py = 0;
+  renderer.domElement.addEventListener('pointerdown', function(e){ dragging = true; px = e.clientX; py = e.clientY; renderer.domElement.setPointerCapture(e.pointerId); });
+  window.addEventListener('pointermove', function(e){
+    if (!dragging) return;
+    orbit.theta -= (e.clientX - px) * 0.005;
+    orbit.phi = Math.max(0.2, Math.min(1.45, orbit.phi - (e.clientY - py) * 0.005));
+    px = e.clientX; py = e.clientY; applyCamera();
+  });
+  window.addEventListener('pointerup', function(){ dragging = false; });
+  renderer.domElement.addEventListener('wheel', function(e){
+    e.preventDefault();
+    orbit.dist = Math.max(10, Math.min(90, orbit.dist * (1 + Math.sign(e.deltaY) * 0.08)));
+    applyCamera();
+  }, { passive: false });
+
+  function resize(){
+    var w = container.clientWidth, h = container.clientHeight;
+    renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize); resize(); applyCamera();
+
+  // ===== вещества =====
+  var MATS = [
+    { id:'fe',   name:'Железо',     rho:7.8,  color:0x8b95a5, metal:0.75 },
+    { id:'al',   name:'Алюминий',   rho:2.7,  color:0xcbd5e1, metal:0.8 },
+    { id:'cu',   name:'Медь',       rho:8.9,  color:0xd97706, metal:0.85 },
+    { id:'pb',   name:'Свинец',     rho:11.3, color:0x64748b, metal:0.7 },
+    { id:'au',   name:'Золото',     rho:19.3, color:0xf59e0b, metal:0.95 },
+    { id:'oak',  name:'Дуб (сухой)',rho:0.7,  color:0xa16207, metal:0.05 },
+    { id:'cork', name:'Пробка',     rho:0.24, color:0xd6b28a, metal:0.02 },
+    { id:'ice',  name:'Лёд',        rho:0.9,  color:0xbae6fd, metal:0.1 },
+    { id:'water',name:'Вода',       rho:1.0,  color:0x3b82f6, metal:0.15 },
+    { id:'hg',   name:'Ртуть',      rho:13.6, color:0x94a3b8, metal:0.9 }
+  ];
+  function mat(id){ return MATS.filter(function(m){ return m.id === id; })[0]; }
+  function matOf(id){
+    var m = mat(id);
+    return new THREE.MeshStandardMaterial({ color: m.color, roughness: 0.35, metalness: m.metal });
+  }
+  function matOptions(sel){
+    return MATS.map(function(m){ return '<option value="' + m.id + '"' + (m.id === sel ? ' selected' : '') + '>' + m.name + ' (ρ = ' + m.rho.toFixed(2).replace('.', ',') + ' г/см³)</option>'; }).join('');
+  }
+
+  // ===== весы =====
+  var matMetal = new THREE.MeshStandardMaterial({ color: 0x8b95a5, roughness: 0.35, metalness: 0.75 });
+  var matGold = new THREE.MeshStandardMaterial({ color: 0xd4a017, roughness: 0.32, metalness: 0.85 });
+  var balanceGroup = new THREE.Group(); scene.add(balanceGroup);
+  var bBase = new THREE.Mesh(roundedBox(3.2, 2.2, 0.35, 0.3), matMetal);
+  bBase.position.y = 0.2; bBase.castShadow = true; bBase.receiveShadow = true; balanceGroup.add(bBase);
+  var bColumn = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 3.6, 18), matMetal);
+  bColumn.position.y = 2.1; bColumn.castShadow = true; balanceGroup.add(bColumn);
+  var scaleArc = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.05, 8, 40, Math.PI), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 }));
+  scaleArc.position.y = 3.95; scaleArc.rotation.z = Math.PI / 2; scaleArc.rotation.y = Math.PI / 2;
+  balanceGroup.add(scaleArc);
+  var needle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.62, 0.03), new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 }));
+  needle.geometry.translate(0, 0.31, 0);
+  needle.position.y = 3.95; balanceGroup.add(needle);
+  var beamPivot = new THREE.Group(); beamPivot.position.y = 3.95; balanceGroup.add(beamPivot);
+  var beam = new THREE.Mesh(roundedBox(5.2, 0.32, 0.32, 0.1), new THREE.MeshStandardMaterial({ color: 0x8b5cf6, roughness: 0.45, metalness: 0.3 }));
+  beam.castShadow = true; beamPivot.add(beam);
+  beamPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.24, 18, 14), matGold));
+  function panAssembly(sign){
+    var g = new THREE.Group();
+    var h1 = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 8), matMetal);
+    h1.position.set(sign * 2.45 - sign * 0.38, -0.95, 0); h1.rotation.z = sign * 0.46; g.add(h1);
+    var h2 = h1.clone(); h2.position.x = sign * 2.45 + sign * 0.38; h2.rotation.z = -sign * 0.46; g.add(h2);
+    var pan = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.75, 0.16, 26), matGold);
+    pan.position.set(sign * 2.45, -1.72, 0); pan.castShadow = true; pan.receiveShadow = true;
+    g.add(pan);
+    return g;
+  }
+  beamPivot.add(panAssembly(-1)); beamPivot.add(panAssembly(1));
+  // цилиндры на чашах
+  var cyl1 = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.85, 26), matOf('fe'));
+  var cyl2 = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.85, 26), matOf('al'));
+  cyl1.position.set(-2.45, -1.12, 0); cyl2.position.set(2.45, -1.12, 0);
+  cyl1.castShadow = true; cyl2.castShadow = true;
+  beamPivot.add(cyl1); beamPivot.add(cyl2);
+
+  // ===== кубы на столе (рис. 56 и 57) =====
+  var cubeGroup = new THREE.Group(); scene.add(cubeGroup);
+  var cube1 = new THREE.Mesh(roundedBox(1, 1, 1, 0.08), matOf('al'));
+  var cube2 = new THREE.Mesh(roundedBox(1, 1, 1, 0.08), matOf('pb'));
+  var miniCube = new THREE.Mesh(roundedBox(1, 1, 1, 0.08), matOf('fe'));
+  cube1.castShadow = true; cube1.receiveShadow = true;
+  cube2.castShadow = true; cube2.receiveShadow = true;
+  miniCube.castShadow = true; miniCube.receiveShadow = true;
+  cubeGroup.add(cube1); cubeGroup.add(cube2); cubeGroup.add(miniCube);
+
+  // ===== состояние =====
+  var mode = 'cyl';
+  var bal = { angle: 0, angVel: 0 };
+  var st = {
+    cyl:   { m1: 'fe',  m2: 'al',  V: 500 },
+    cubes: { m1: 'al',  m2: 'pb',  m: 2 },
+    calc:  { m: 'fe',   V: 100 }
+  };
+  function fmt(x, d){ return x.toFixed(d === undefined ? 2 : d).replace('.', ','); }
+  function cylMass(w){ return mat(w === 1 ? st.cyl.m1 : st.cyl.m2).rho * st.cyl.V / 1000; }
+
+  function step(dt){
+    if (mode === 'cyl'){
+      var m1 = cylMass(1), m2 = cylMass(2);
+      var target = Math.max(-0.42, Math.min(0.42, (m2 - m1) * 0.12));
+      bal.angVel += (target - bal.angle) * 10 * dt;
+      bal.angVel -= bal.angVel * 4.2 * dt;
+      bal.angle += bal.angVel * dt;
+    }
+    placeObjects();
+  }
+
+  function placeObjects(){
+    balanceGroup.visible = mode === 'cyl';
+    cubeGroup.visible = mode !== 'cyl';
+    if (mode === 'cyl'){
+      beamPivot.rotation.z = -bal.angle;
+      needle.rotation.z = -bal.angle * 1.25;
+      cyl1.material = matOf(st.cyl.m1);
+      cyl2.material = matOf(st.cyl.m2);
+      var hScale = 0.55 + Math.cbrt(st.cyl.V / 500) * 0.55;
+      cyl1.scale.set(1, hScale, 1); cyl2.scale.set(1, hScale, 1);
+      cyl1.position.y = -1.72 + 0.09 + 0.425 * hScale;
+      cyl2.position.y = -1.72 + 0.09 + 0.425 * hScale;
+      orbit.target.set(0, 2.6, 0);
+    } else if (mode === 'cubes'){
+      var A = mat(st.cubes.m1), B = mat(st.cubes.m2);
+      var V1 = st.cubes.m * 1000 / A.rho, V2 = st.cubes.m * 1000 / B.rho;
+      var a1 = Math.cbrt(V1) / 10, a2 = Math.cbrt(V2) / 10; // метры (1 см = 0.01 м)
+      var k = 1.35; // масштаб сцены
+      cube1.material = matOf(st.cubes.m1);
+      cube2.material = matOf(st.cubes.m2);
+      cube1.scale.setScalar(Math.max(0.35, a1 * k)); cube2.scale.setScalar(Math.max(0.35, a2 * k));
+      cube1.position.set(-2.1, Math.max(0.35, a1 * k) / 2, 0);
+      cube2.position.set(2.1, Math.max(0.35, a2 * k) / 2, 0);
+      miniCube.visible = false;
+      orbit.target.set(0, 1.2, 0);
+    } else {
+      var M = mat(st.calc.m);
+      var side = Math.cbrt(st.calc.V) / 10 * 1.35;
+      miniCube.visible = true;
+      cube1.material = matOf(st.calc.m);
+      cube2.visible = false;
+      cube1.scale.setScalar(Math.max(0.35, side));
+      cube1.position.set(-1.1, Math.max(0.35, side) / 2, 0);
+      miniCube.material = matOf(st.calc.m);
+      miniCube.scale.setScalar(0.28);
+      miniCube.position.set(2.2, 0.14, 0);
+      orbit.target.set(0, 1.1, 0);
+    }
+  }
+
+  // ===== UI =====
+  var explanations = {
+    cyl: '<b>Опыт §23 (рис. 55):</b> цилиндры <strong>одинакового объёма</strong> из разных веществ на чашах весов.<br><br><b>Физика:</b> m = ρ · V. Объёмы равны, массы разные — более тяжёлая чаша опускается. Плотность железа больше плотности алюминия.',
+    cubes: '<b>Опыт §23 (рис. 56):</b> тела <strong>одинаковой массы</strong> из разных веществ имеют разные объёмы.<br><br><b>Физика:</b> V = m / ρ. Чем больше плотность, тем меньше объём тела той же массы.',
+    calc: '<b>Кубик 1 см³ (рис. 57):</b> плотность кубика численно равна его массе в граммах.<br><br><b>Физика:</b> ρ = m / V — отношение остаётся постоянным для вещества при любом объёме.'
+  };
+
+  function renderControls(){
+    var c = document.getElementById('controls');
+    var html = '<div class="ctl"><label>Режим опыта <b id="modeName"></b></label>'
+      + '<select id="modeSel">'
+      + '<option value="cyl">Цилиндры на весах (рис. 55)</option>'
+      + '<option value="cubes">Равная масса — разный объём (рис. 56)</option>'
+      + '<option value="calc">Кубик 1 см³ и формула (рис. 57)</option>'
+      + '</select></div>';
+    if (mode === 'cyl'){
+      html += '<div class="ctl"><label>Вещество цилиндра 1 <b></b></label><select id="sel1">' + matOptions(st.cyl.m1) + '</select></div>'
+        + '<div class="ctl"><label>Вещество цилиндра 2 <b></b></label><select id="sel2">' + matOptions(st.cyl.m2) + '</select></div>'
+        + '<div class="ctl"><label>Общий объём цилиндров <b id="vlab">' + fmt(st.cyl.V, 0) + ' см³</b></label><input type="range" id="vrange" min="100" max="1000" step="50" value="' + st.cyl.V + '"></div>';
+    } else if (mode === 'cubes'){
+      html += '<div class="ctl"><label>Вещество тела 1 <b></b></label><select id="sel1">' + matOptions(st.cubes.m1) + '</select></div>'
+        + '<div class="ctl"><label>Вещество тела 2 <b></b></label><select id="sel2">' + matOptions(st.cubes.m2) + '</select></div>'
+        + '<div class="ctl"><label>Общая масса тел <b id="mlab">' + fmt(st.cubes.m) + ' кг</b></label><input type="range" id="mrange" min="0.5" max="5" step="0.5" value="' + st.cubes.m + '"></div>';
+    } else {
+      html += '<div class="ctl"><label>Вещество <b></b></label><select id="sel1">' + matOptions(st.calc.m) + '</select></div>'
+        + '<div class="ctl"><label>Объём тела <b id="vlab">' + fmt(st.calc.V, 0) + ' см³</b></label><input type="range" id="vrange" min="10" max="2000" step="10" value="' + st.calc.V + '"></div>';
+    }
+    html += '<div class="btns"><button class="btn" onclick="window._reset()">↺ Сброс</button></div>';
+    c.innerHTML = html;
+
+    var sel = document.getElementById('modeSel');
+    sel.value = mode;
+    sel.addEventListener('change', function(e){ setMode(e.target.value); });
+    document.getElementById('modeName').textContent = sel.options[sel.selectedIndex].text;
+
+    document.getElementById('sel1').addEventListener('change', function(e){
+      if (mode === 'cyl') st.cyl.m1 = e.target.value;
+      else if (mode === 'cubes') st.cubes.m1 = e.target.value;
+      else st.calc.m = e.target.value;
+    });
+    var sel2 = document.getElementById('sel2');
+    if (sel2) sel2.addEventListener('change', function(e){
+      if (mode === 'cyl') st.cyl.m2 = e.target.value;
+      else st.cubes.m2 = e.target.value;
+    });
+    var vr = document.getElementById('vrange');
+    if (vr) vr.addEventListener('input', function(e){
+      var v = parseFloat(e.target.value);
+      if (mode === 'cyl'){ st.cyl.V = v; document.getElementById('vlab').textContent = fmt(v, 0) + ' см³'; }
+      else { st.calc.V = v; document.getElementById('vlab').textContent = fmt(v, 0) + ' см³'; }
+    });
+    var mr = document.getElementById('mrange');
+    if (mr) mr.addEventListener('input', function(e){
+      st.cubes.m = parseFloat(e.target.value);
+      document.getElementById('mlab').textContent = fmt(st.cubes.m) + ' кг';
+    });
+
+    document.getElementById('explain').innerHTML = explanations[mode];
+  }
+
+  function updateReadout(){
+    var k1 = document.getElementById('k1'), k2 = document.getElementById('k2');
+    var k3 = document.getElementById('k3'), k4 = document.getElementById('k4');
+    var f = document.getElementById('formulaCard');
+    if (mode === 'cyl'){
+      var A = mat(st.cyl.m1), B = mat(st.cyl.m2), m1 = cylMass(1), m2 = cylMass(2);
+      k1.textContent = 'ρ₁ · ' + A.name; k2.textContent = 'ρ₂ · ' + B.name;
+      k3.textContent = 'm₁ (ρ₁ · V)'; k4.textContent = 'm₂ (ρ₂ · V)';
+      document.getElementById('r1').textContent = fmt(A.rho) + ' г/см³';
+      document.getElementById('r2').textContent = fmt(B.rho) + ' г/см³';
+      document.getElementById('r3').textContent = fmt(m1) + ' кг';
+      document.getElementById('r4').textContent = fmt(m2) + ' кг';
+      f.innerHTML = '<div class="sub">Одинаковый объём V = ' + fmt(st.cyl.V, 0) + ' см³:</div>'
+        + '<div class="f">m = ρ · V</div>'
+        + '<div class="sub">m₁ = ' + fmt(m1 * 1000, 0) + ' г, m₂ = ' + fmt(m2 * 1000, 0) + ' г</div>';
+    } else if (mode === 'cubes'){
+      var A2 = mat(st.cubes.m1), B2 = mat(st.cubes.m2);
+      var V1 = st.cubes.m * 1000 / A2.rho, V2 = st.cubes.m * 1000 / B2.rho;
+      k1.textContent = 'm₁ = m₂'; k2.textContent = 'V₁ · ' + A2.name;
+      k3.textContent = 'V₂ · ' + B2.name; k4.textContent = 'ρ₁ / ρ₂';
+      document.getElementById('r1').textContent = fmt(st.cubes.m) + ' кг';
+      document.getElementById('r2').textContent = fmt(V1, 0) + ' см³';
+      document.getElementById('r3').textContent = fmt(V2, 0) + ' см³';
+      document.getElementById('r4').textContent = fmt(A2.rho / B2.rho);
+      f.innerHTML = '<div class="sub">Одинаковая масса m = ' + fmt(st.cubes.m) + ' кг:</div>'
+        + '<div class="f">V = m / ρ</div>'
+        + '<div class="sub">Объёмы обратно пропорциональны плотностям</div>';
+    } else {
+      var M = mat(st.calc.m), massG = M.rho * st.calc.V;
+      k1.textContent = 'Плотность ρ'; k2.textContent = 'Объём V';
+      k3.textContent = 'Масса m = ρ · V'; k4.textContent = 'Масса кубика 1 см³';
+      document.getElementById('r1').textContent = fmt(M.rho) + ' г/см³';
+      document.getElementById('r2').textContent = fmt(st.calc.V, 0) + ' см³';
+      document.getElementById('r3').textContent = fmt(massG, 1) + ' г';
+      document.getElementById('r4').textContent = fmt(M.rho) + ' г';
+      f.innerHTML = '<div class="sub">Формула плотности:</div>'
+        + '<div class="f">ρ = m / V</div>'
+        + '<div class="sub">ρ = ' + fmt(massG, 1) + ' г / ' + fmt(st.calc.V, 0) + ' см³ = ' + fmt(M.rho) + ' г/см³</div>';
+    }
+  }
+
+  window._reset = function(){
+    bal.angle = 0; bal.angVel = 0;
+    if (mode === 'cyl'){ st.cyl.m1 = 'fe'; st.cyl.m2 = 'al'; st.cyl.V = 500; }
+    else if (mode === 'cubes'){ st.cubes.m1 = 'al'; st.cubes.m2 = 'pb'; st.cubes.m = 2; }
+    else { st.calc.m = 'fe'; st.calc.V = 100; }
+    renderControls();
+    updateReadout();
+    placeObjects();
+  };
+  function setMode(m){
+    mode = m;
+    bal.angle = 0; bal.angVel = 0;
+    cube2.visible = true;
+    renderControls();
+    updateReadout();
+    placeObjects();
+    applyCamera();
+  }
+
+  // ===== цикл =====
+  var last = 0;
+  function loop(ts){
+    requestAnimationFrame(loop);
+    if (!last) last = ts;
+    var dt = Math.min(0.033, (ts - last) / 1000); last = ts;
+    step(dt);
+    updateReadout();
+    renderer.render(scene, camera);
+  }
+
+  window._step = step; window._bal = bal; window._st = st;
+  window._setMode = setMode;
+  window._updateReadout = updateReadout;
+  window._getMode = function(){ return mode; };
+
+  renderControls();
+  window._reset();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
